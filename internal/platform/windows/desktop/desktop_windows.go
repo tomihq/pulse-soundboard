@@ -373,7 +373,7 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		}
 		return b.brBg
 	case 0x002B: // WM_DRAWITEM
-		b.drawButton((*drawItemStruct)(unsafe.Pointer(lParam)), false)
+		b.drawButton(readDrawItem(lParam), false)
 		return 1
 	case wmCommand:
 		id := int(wParam & 0xFFFF)
@@ -452,7 +452,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		}
 		return b.brCard
 	case 0x002B: // WM_DRAWITEM
-		b.drawButton((*drawItemStruct)(unsafe.Pointer(lParam)), true)
+		b.drawButton(readDrawItem(lParam), true)
 		return 1
 	case wmVScroll:
 		var si scrollInfo
@@ -686,7 +686,7 @@ func (b *board) capWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		}
 		return b.brBg
 	case 0x002B:
-		b.drawButton((*drawItemStruct)(unsafe.Pointer(lParam)), false)
+		b.drawButton(readDrawItem(lParam), false)
 		return 1
 	case wmCommand:
 		switch int(wParam & 0xFFFF) {
@@ -772,7 +772,7 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		pSetTextColor.Call(wParam, rgb(0xF3, 0xF3, 0xF5))
 		return b.brBg
 	case 0x002B:
-		b.drawButton((*drawItemStruct)(unsafe.Pointer(lParam)), false)
+		b.drawButton(readDrawItem(lParam), false)
 		return 1
 	case wmCommand:
 		id := int(wParam & 0xFFFF)

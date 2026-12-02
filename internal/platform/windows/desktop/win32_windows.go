@@ -91,6 +91,7 @@ var (
 	winmm    = syscall.NewLazyDLL("winmm.dll")
 
 	pGetModuleHandleW     = kernel32.NewProc("GetModuleHandleW")
+	pRtlMoveMemory        = kernel32.NewProc("RtlMoveMemory")
 	pRegisterClassExW     = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW      = user32.NewProc("CreateWindowExW")
 	pDestroyWindow        = user32.NewProc("DestroyWindow")
@@ -254,4 +255,13 @@ func openURL(url string) {
 
 func mciSend(cmd string) {
 	pMciSendStringW.Call(uintptr(unsafe.Pointer(u16(cmd))), 0, 0, 0)
+}
+
+func readDrawItem(lParam uintptr) *drawItemStruct {
+	if lParam == 0 {
+		return nil
+	}
+	var dis drawItemStruct
+	pRtlMoveMemory.Call(uintptr(unsafe.Pointer(&dis)), lParam, unsafe.Sizeof(dis))
+	return &dis
 }
