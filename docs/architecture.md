@@ -1,6 +1,6 @@
 # Architecture and implementation plan
 
-The Windows x64 console prototype plays one predecoded clip with global shortcuts and WASAPI. The Ubuntu console plays local library entries with terminal commands and focused-terminal shortcuts. Validate the idle execution model on Windows before starting the GUI.
+The Windows x64 console prototype plays one predecoded clip with global shortcuts and WASAPI. Ubuntu has a GTK 3 window and a terminal interface for the shared local sound library. Validate the idle execution model on Windows before starting its GUI.
 
 ## Platform boundaries
 
@@ -9,6 +9,7 @@ The Windows x64 console prototype plays one predecoded clip with global shortcut
 - `internal/platform/windows` owns the WASAPI stream, event waits, drain and device lifecycle. `internal/hotkeys` owns Win32 shortcut registration and message delivery.
 - `internal/library` owns sound IDs, metadata, copied imports, shortcut conflict checks and atomic catalog replacement. The Linux adapter holds an exclusive file lock while the CLI has the library open.
 - `internal/platform/linux` starts `pw-play` on demand. It sends the startup PCM as a WAVE stream or passes an imported file for local decoding. The Linux CLI waits for terminal input and owns playback cancellation, process completion, and terminal-local shortcuts. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
+- `internal/platform/linux/desktop` uses GTK 3 on one locked OS thread. Its window shows saved slots, handles local shortcut keys and receives playback completion through a Linux event FD. Closing the window cancels playback, waits for the player and any completion notification, removes the GTK event source, closes the FD, destroys the window and releases the library lock.
 
 ## Dependency assessment
 

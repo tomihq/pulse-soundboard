@@ -1,20 +1,22 @@
 # Live Engine Soundboard
 
-An offline soundboard for gameplay and OBS streaming. Ubuntu has an interactive sound library. The Windows preview plays one WAV at a time using global keyboard shortcuts.
+An offline soundboard for gameplay and OBS streaming. On Ubuntu, open the desktop window to import and play your sounds. The Windows preview plays one WAV at a time using global keyboard shortcuts.
 
-## Download
+## Find the installer or portable package
 
-Open **Assets** under the release and choose the package for your system. If you downloaded **Source code (zip)**, return to **Assets** to download the executable package. [GitHub Releases](https://github.com/tomihq/live-engine-soundboard/releases)
+For a local build, open `dist/downloads/` in the project folder. It has one folder per operating system.
 
-| System | Asset | How to open it |
+| System | Local package | How to open it |
 | --- | --- | --- |
-| Windows x64 | **Windows x64 — Portable (.zip)** | Select **Extract All**, open the extracted folder, and double-click **Live Engine Soundboard.exe**. |
-| Ubuntu x64 | **Ubuntu x64 — Instalador (.deb)** | Install the package and open **Live Engine Soundboard** from the applications menu. |
-| Ubuntu x64 | **Ubuntu x64 — Portable (.tar.gz)** | Extract and run `./soundboard-probe-linux` in a terminal with PipeWire. |
+| Windows x64 | `Windows/Live-Engine-Soundboard-Windows-x64.zip` | Select **Extract All**, open the extracted folder, and double-click **Live Engine Soundboard.exe**. The Windows app runs directly from that folder. |
+| Ubuntu x64 | `Ubuntu/Live-Engine-Soundboard-Ubuntu-x64.deb` | Install the package and open **Live Engine Soundboard** from the applications menu. |
+| Ubuntu x64 | `Ubuntu/Live-Engine-Soundboard-Ubuntu-x64.tar.gz` | Extract and run `./live-engine-soundboard-ui` in your desktop session. |
+
+On GitHub, open **Assets** on a published release and choose **Windows x64 — Portable (.zip)** or **Ubuntu x64 — Instalador (.deb)**. If you downloaded **Source code (zip)**, return to **Assets** for the executable package. [GitHub Releases](https://github.com/tomihq/live-engine-soundboard/releases)
 
 ## Windows x64
 
-Select **Extract All** on `live-engine-soundboard-windows-amd64.zip`. Open the extracted folder and double-click **Live Engine Soundboard.exe**. Windows may display it as **Live Engine Soundboard**. Keep the console open while you play. The folder also includes `LEEME.txt` with instructions in Spanish.
+Select **Extract All** on the Windows ZIP. Open the extracted folder and double-click **Live Engine Soundboard.exe**. Windows may display it as **Live Engine Soundboard**. Keep the console open while you play. The folder also includes `LEEME.txt` with instructions in Spanish.
 
 - **Ctrl+Alt+F9** plays the sound while another app has focus.
 - **Ctrl+Alt+F10** stops playback.
@@ -32,35 +34,29 @@ If the console closes immediately, run `& ".\Live Engine Soundboard.exe"` in Pow
 
 ### Portable executable
 
-Extract `live-engine-soundboard-linux-amd64.tar.gz` and run this command from the extracted directory.
+Extract the Ubuntu portable archive and run this command from the extracted directory.
 
 ```bash
-./soundboard-probe-linux
+./live-engine-soundboard-ui
 ```
 
-The executable runs without Go. It uses the desktop PipeWire session and `pw-play`, provided by Ubuntu's `pipewire-bin` package.
+The executable runs without Go. It uses GTK 3 and the desktop PipeWire session. Ubuntu provides the audio player `pw-play` in the `pipewire-bin` package.
 
 ### Ubuntu installer
 
 Open the downloaded `.deb` with Ubuntu's package installer. You can also open a terminal in the download folder and run `sudo apt install ./FILENAME.deb`, replacing `FILENAME.deb` with the downloaded filename.
 
-Open **Live Engine Soundboard** from the applications menu. The launcher opens the sound library in a terminal. You can also run `live-engine-soundboard` directly.
+Open **Live Engine Soundboard** from the applications menu.
 
 ### Use the sound library
 
-Type `help` to see the available commands. Paste the full path to a WAV, MP3 or OGG file after `add`. Paths with spaces work. `list` shows the assigned ID, name, key and volume. Use the ID shown by `list` in the following commands.
+1. Click **Importar audio…** and choose a local WAV, MP3 or OGG to create a slot.
+2. Click **Asignar tecla…** on the slot. Enter one letter or number and click **Guardar**.
+3. Click **Reproducir** or press the assigned key while the soundboard window has focus.
 
-```text
-add /path/to/My Sound.ogg
-list
-play 1
-rename 1 New name
-volume 1 70
-bind 1 j
-keys
-```
+Click **Detener** to stop the current clip. Closing the window also stops playback. Imported sounds and assigned keys are saved for the next launch. See how to [check process cleanup](docs/benchmarking.md#ubuntu-window-cleanup).
 
-In key mode, press `j` to play without Enter. Press Enter to return to commands. Shortcut keys work in the focused terminal. Use `bind 1 -` to clear the shortcut, `stop` to stop audio, and `remove 1` to delete the sound from the library. The original imported file is kept.
+For terminal commands such as rename, volume and remove, close the window and run `live-engine-soundboard` from an installed package or `./soundboard-probe-linux` from the portable archive. Type `help` for the available commands.
 
 The Linux library persists in `$XDG_DATA_HOME/live-engine/soundboard`, or `~/.local/share/live-engine/soundboard` by default. The soundboard copies imports locally. The system's PipeWire player decodes imported files during playback. [PipeWire player](https://docs.pipewire.org/page_man_pw-cat_1.html) · [libsndfile formats](https://libsndfile.github.io/libsndfile/formats.html)
 

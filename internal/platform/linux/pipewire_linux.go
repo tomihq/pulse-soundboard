@@ -10,11 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
-// Player feeds predecoded PCM to the local PipeWire session on demand.
+// Player plays local audio through the PipeWire session on demand.
 type Player struct {
 	executable string
 	wave       []byte
@@ -25,10 +26,17 @@ func NewPlayer(clip playback.Clip) (*Player, error) {
 	if err != nil {
 		return nil, errors.New("pw-play is required (Ubuntu package: pipewire-bin)")
 	}
-	return &Player{executable: executable, wave: encodeWave(clip)}, nil
+	player := &Player{executable: executable}
+	if clip.Frames() > 0 {
+		player.wave = encodeWave(clip)
+	}
+	return player, nil
 }
 
 func (p *Player) Play(ctx context.Context) error {
+	if len(p.wave) == 0 {
+		return errors.New("no startup clip was loaded")
+	}
 	cmd := exec.CommandContext(ctx, p.executable, "-")
 	cmd.Stdin = bytes.NewReader(p.wave)
 	return runPlayback(ctx, cmd)
@@ -42,12 +50,16 @@ func (p *Player) PlayFile(ctx context.Context, path string, volume int) error {
 }
 
 func runPlayback(ctx context.Context, cmd *exec.Cmd) error {
-	cmd.Stderr = os.Stderr
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return fmt.Errorf("PipeWire playback: %w: %s", err, detail)
+		}
 		return fmt.Errorf("PipeWire playback: %w", err)
 	}
 	return nil

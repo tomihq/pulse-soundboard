@@ -1,4 +1,4 @@
-# Windows validation and benchmarks
+# Validation and benchmarks
 
 Run on an interactive Windows x64 machine with an enabled default audio endpoint, a physical keyboard and working output. Record the build revision, Windows version, CPU, power mode, endpoint and its mix format, and whether OBS and the game are active. Keep the ETLs and raw CSVs together.
 
@@ -56,3 +56,16 @@ Compare median, p95 and p99 present intervals from the same game swap chain and 
 ## Validation status
 
 The repository includes portable tests and an opt-in Windows endpoint test. This milestone has been cross-built from Linux. Real endpoint behavior, ETW measurements, OBS recording and game frame times require the Windows validation run.
+
+## Ubuntu window cleanup
+
+1. Start the GUI from a terminal to capture its PID. Use `live-engine-soundboard-ui` for the installed package, or `./live-engine-soundboard-ui` from the extracted portable archive.
+
+   ```bash
+   ./live-engine-soundboard-ui &
+   app_pid=$!
+   ```
+
+2. Import a long clip, click **Reproducir**, and run `player_pid=$(pgrep -P "$app_pid" -x pw-play)` while the clip is playing. This captures the player process created by the app.
+3. Close the window with **×** while the clip is playing. Run `wait "$app_pid"` and then `ps -p "$app_pid,$player_pid" -o pid,comm`. The app should exit successfully, and the process list should have no matching rows.
+4. Reopen the soundboard. The slot and its assigned key should be visible. Successful reopening also confirms that the previous instance released the library lock.

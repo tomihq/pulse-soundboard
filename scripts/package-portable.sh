@@ -9,24 +9,27 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 
 linux_binary=soundboard-probe-linux
+linux_ui=live-engine-soundboard-ui
 windows_binary=soundboard-probe.exe
 linux_archive=live-engine-soundboard-linux-amd64.tar.gz
 windows_archive=live-engine-soundboard-windows-amd64.zip
-version=${1:-0.1.0~probe2}
+version=${1:-0.1.0~probe3}
 dpkg --validate-version "$version"
 deb=live-engine-soundboard_${version}_amd64.deb
 
 export CGO_ENABLED=0 GOARCH=amd64 GOAMD64=v1
 GOOS=linux go build -trimpath -ldflags '-s -w' -o "$stage/$linux_binary" ./cmd/soundboard
+GOOS=linux CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$stage/$linux_ui" ./cmd/soundboard-ui
 GOOS=windows go build -trimpath -ldflags '-s -w' -o "$stage/$windows_binary" ./cmd/soundboard
 
-tar -czf "$stage/$linux_archive" -C "$stage" "$linux_binary"
+tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary"
 install -Dm755 "$stage/$windows_binary" "$stage/windows/Live Engine Soundboard.exe"
 install -m644 packaging/LEEME-Windows.txt "$stage/windows/LEEME.txt"
 (cd "$stage/windows" && zip -q "../$windows_archive" "Live Engine Soundboard.exe" LEEME.txt)
 
 pkg="$stage/deb"
 install -Dm755 "$stage/$linux_binary" "$pkg/usr/bin/live-engine-soundboard"
+install -Dm755 "$stage/$linux_ui" "$pkg/usr/bin/live-engine-soundboard-ui"
 install -Dm644 packaging/live-engine-soundboard.desktop \
     "$pkg/usr/share/applications/live-engine-soundboard.desktop"
 mkdir -p "$pkg/DEBIAN"
@@ -37,13 +40,22 @@ Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: Live Engine Soundboard contributors
-Depends: pipewire, pipewire-bin
-Description: Offline soundboard console probe
- Play a preloaded sound clip from the terminal using the local PipeWire session.
+Depends: pipewire, pipewire-bin, libc6 (>= 2.34), libgtk-3-0t64 | libgtk-3-0
+Description: Offline soundboard for Ubuntu
+ Import and play audio from a desktop window using the local PipeWire session.
 CONTROL
 dpkg-deb --root-owner-group --build "$pkg" "$stage/$deb"
 
-for artifact in "$linux_binary" "$windows_binary" "$linux_archive" "$windows_archive" "$deb"; do
+for artifact in "$linux_binary" "$linux_ui" "$windows_binary" "$linux_archive" "$windows_archive" "$deb"; do
     mv -f -- "$stage/$artifact" "dist/$artifact"
-    printf '%s\n' "dist/$artifact"
 done
+
+downloads=dist/downloads
+ubuntu_installer="$downloads/Ubuntu/Live-Engine-Soundboard-Ubuntu-x64.deb"
+ubuntu_portable="$downloads/Ubuntu/Live-Engine-Soundboard-Ubuntu-x64.tar.gz"
+windows_portable="$downloads/Windows/Live-Engine-Soundboard-Windows-x64.zip"
+install -Dm644 "dist/$deb" "$ubuntu_installer"
+install -Dm644 "dist/$linux_archive" "$ubuntu_portable"
+install -Dm644 "dist/$windows_archive" "$windows_portable"
+printf '%s\n' "Ubuntu installer: $ubuntu_installer" \
+    "Ubuntu portable: $ubuntu_portable" "Windows portable: $windows_portable"

@@ -1,0 +1,53 @@
+window.soundboard {
+  background-color: #101012;
+  color: #f3f3f5;
+}
+.soundboard headerbar {
+  background-image: none;
+  background-color: #17171b;
+  border-bottom: 1px solid #303038;
+}
+.soundboard .empty {
+  color: #ababba;
+}
+.soundboard .slot {
+  background-color: #17171b;
+  border: 1px solid #303038;
+  border-radius: 9px;
+  padding: 13px;
+}
+.soundboard .slot.playing {
+  background-color: #171e2b;
+  border-color: #81a9f8;
+}
+.soundboard .slot-title {
+  font-weight: 700;
+}
+.soundboard button {
+  background-image: none;
+  background-color: #222228;
+  border: 1px solid #363641;
+  border-radius: 6px;
+  color: #f3f3f5;
+  padding: 6px 10px;
+  text-shadow: none;
+  box-shadow: none;
+}
+.soundboard button:hover {
+  background-color: #303039;
+}
+.soundboard button:disabled {
+  color: #9999a7;
+}
+.soundboard button.primary {
+  background-color: #eef0f6;
+  border-color: #eef0f6;
+  color: #15151a;
+  font-weight: 700;
+}
+.soundboard button.primary:hover {
+  background-color: #d7e4ff;
+}
+.soundboard .error {
+  color: #ffacac;
+}
