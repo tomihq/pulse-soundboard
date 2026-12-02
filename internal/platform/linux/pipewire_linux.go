@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"strconv"
 
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
@@ -30,6 +31,17 @@ func NewPlayer(clip playback.Clip) (*Player, error) {
 func (p *Player) Play(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, p.executable, "-")
 	cmd.Stdin = bytes.NewReader(p.wave)
+	return runPlayback(ctx, cmd)
+}
+
+func (p *Player) PlayFile(ctx context.Context, path string, volume int) error {
+	gain := strconv.FormatFloat(float64(volume)/100, 'f', 2, 64)
+	cmd := exec.CommandContext(ctx, p.executable, "--volume="+gain, "--", path)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return runPlayback(ctx, cmd)
+}
+
+func runPlayback(ctx context.Context, cmd *exec.Cmd) error {
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {

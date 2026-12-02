@@ -12,7 +12,8 @@ linux_binary=soundboard-probe-linux
 windows_binary=soundboard-probe.exe
 linux_archive=live-engine-soundboard-linux-amd64.tar.gz
 windows_archive=live-engine-soundboard-windows-amd64.zip
-version=0.1.0~probe1
+version=${1:-0.1.0~probe2}
+dpkg --validate-version "$version"
 deb=live-engine-soundboard_${version}_amd64.deb
 
 export CGO_ENABLED=0 GOARCH=amd64 GOAMD64=v1
@@ -20,7 +21,9 @@ GOOS=linux go build -trimpath -ldflags '-s -w' -o "$stage/$linux_binary" ./cmd/s
 GOOS=windows go build -trimpath -ldflags '-s -w' -o "$stage/$windows_binary" ./cmd/soundboard
 
 tar -czf "$stage/$linux_archive" -C "$stage" "$linux_binary"
-(cd "$stage" && zip -q "$windows_archive" "$windows_binary")
+install -Dm755 "$stage/$windows_binary" "$stage/windows/Live Engine Soundboard.exe"
+install -m644 packaging/LEEME-Windows.txt "$stage/windows/LEEME.txt"
+(cd "$stage/windows" && zip -q "../$windows_archive" "Live Engine Soundboard.exe" LEEME.txt)
 
 pkg="$stage/deb"
 install -Dm755 "$stage/$linux_binary" "$pkg/usr/bin/live-engine-soundboard"

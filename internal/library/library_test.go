@@ -1,0 +1,58 @@
+package library
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLibraryPersistsEditsAndKeepsOriginalWhenRemoving(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(t.TempDir(), "Original Clip.WAV")
+	if err := os.WriteFile(source, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := lib.Add(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := lib.Add(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Name, first.Key, first.Volume = "Nueva alerta", "j", 70
+	if err := lib.Update(first); err != nil {
+		t.Fatal(err)
+	}
+	second.Key = first.Key
+	if err := lib.Update(second); err == nil {
+		t.Fatal("duplicate shortcut was accepted")
+	}
+	if unchanged, _ := lib.Find(second.ID); unchanged.Key != "" {
+		t.Fatal("failed assignment changed the library")
+	}
+	reopened, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := reopened.ByKey("J"); !ok || got != first {
+		t.Fatalf("reopened sound = %+v, found = %v", got, ok)
+	}
+	if err := reopened.Remove(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(reopened.Path(first)); !os.IsNotExist(err) {
+		t.Fatalf("import copy should be absent after removal: %v", err)
+	}
+	if original, err := os.ReadFile(source); err != nil || string(original) != "fixture" {
+		t.Fatalf("original file changed: %q, %v", original, err)
+	}
+	third, err := reopened.Add(source)
+	if err != nil || third.ID <= second.ID {
+		t.Fatalf("ID was reused: %+v, %v", third, err)
+	}
+}

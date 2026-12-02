@@ -1,13 +1,14 @@
 # Architecture and implementation plan
 
-The console prototype plays one predecoded clip. Windows x64 uses global shortcuts and WASAPI. Linux provides terminal commands for development on Ubuntu. Validate the idle execution model on Windows before starting the GUI.
+The Windows x64 console prototype plays one predecoded clip with global shortcuts and WASAPI. The Ubuntu console plays local library entries with terminal commands and focused-terminal shortcuts. Validate the idle execution model on Windows before starting the GUI.
 
 ## Platform boundaries
 
 - `internal/playback` owns decoded stereo PCM and per-playback cursors. It has no device, input, filesystem or process dependencies.
 - `internal/audio` loads local WAV files into the shared clip model. The common CLI handles WAV selection and the built-in tone.
 - `internal/platform/windows` owns the WASAPI stream, event waits, drain and device lifecycle. `internal/hotkeys` owns Win32 shortcut registration and message delivery.
-- `internal/platform/linux` prepares a WAVE stream from the shared PCM and sends it to the local PipeWire session through `pw-play`. It starts a child process only during playback. The Linux CLI waits for terminal input and owns cancellation and process completion. Linux playback is a development probe. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
+- `internal/library` owns sound IDs, metadata, copied imports, shortcut conflict checks and atomic catalog replacement. The Linux adapter holds an exclusive file lock while the CLI has the library open.
+- `internal/platform/linux` starts `pw-play` on demand. It sends the startup PCM as a WAVE stream or passes an imported file for local decoding. The Linux CLI waits for terminal input and owns playback cancellation, process completion, and terminal-local shortcuts. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
 
 ## Dependency assessment
 

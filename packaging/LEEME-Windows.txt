@@ -1,0 +1,17 @@
+Live Engine Soundboard para Windows x64
+
+1. Si estás viendo este archivo dentro del ZIP, elegí "Extraer todo".
+2. En la carpeta extraída, hacé doble clic en Live Engine Soundboard.
+   Si Windows muestra las extensiones, lo vas a ver como Live Engine Soundboard.exe.
+3. Dejá abierta la consola. Ctrl+Alt+F9 reproduce el tono y Ctrl+Alt+F10 lo detiene.
+   Los atajos funcionan con otra ventana enfocada. Ctrl+C en la consola cierra el programa.
+
+Es una versión portable de consola. Podés ejecutarla desde la carpeta extraída.
+
+Para probar un WAV propio, abrí PowerShell en esa carpeta y ejecutá:
+
+  & ".\Live Engine Soundboard.exe" -wav "C:\ruta\a\mi alerta.wav"
+
+La prueba de Windows carga un WAV PCM16 de 48 kHz, mono o estéreo, de hasta 60 segundos.
+Si la consola se cierra al abrir, ejecutá & ".\Live Engine Soundboard.exe" desde
+PowerShell para ver el mensaje.
