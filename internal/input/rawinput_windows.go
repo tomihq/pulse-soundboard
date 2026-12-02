@@ -33,6 +33,7 @@ var (
 	registerRawInputDevs  = user32.NewProc("RegisterRawInputDevices")
 	getRawInputData       = user32.NewProc("GetRawInputData")
 	getMessageW           = user32.NewProc("GetMessageW")
+	dispatchMessageW      = user32.NewProc("DispatchMessageW")
 	postMessageW          = user32.NewProc("PostMessageW")
 	getModuleHandleW      = kernel32.NewProc("GetModuleHandleW")
 )
@@ -199,6 +200,7 @@ func (b *RawInputBackend) Start(ctx context.Context, onEvent func(KeyEvent)) err
 			if int32(ret) <= 0 {
 				break
 			}
+			dispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 		}
 	}()
 

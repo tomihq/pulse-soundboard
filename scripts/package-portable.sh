@@ -20,10 +20,11 @@ deb=live-engine-soundboard_${version}_amd64.deb
 
 export CGO_ENABLED=0 GOARCH=amd64 GOAMD64=v1
 ldflags="-s -w -X github.com/tomihq/live-engine-soundboard/internal/version.Version=$version"
+win_ldflags="-X github.com/tomihq/live-engine-soundboard/internal/version.Version=$version"
 GOOS=linux go build -trimpath -ldflags "$ldflags" -o "$stage/$linux_binary" ./cmd/soundboard
 GOOS=linux CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$stage/$linux_ui" ./cmd/soundboard-ui
-GOOS=windows go build -trimpath -ldflags "$ldflags" -o "$stage/$windows_binary" ./cmd/soundboard
-GOOS=windows go build -trimpath -ldflags "$ldflags -H windowsgui" -o "$stage/$windows_ui" ./cmd/soundboard-ui
+GOOS=windows go build -trimpath -ldflags "$win_ldflags" -o "$stage/$windows_binary" ./cmd/soundboard
+GOOS=windows go build -trimpath -ldflags "$win_ldflags -H windowsgui" -o "$stage/$windows_ui" ./cmd/soundboard-ui
 
 tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary"
 install -Dm755 "$stage/$windows_ui" "$stage/windows/Live Engine Soundboard.exe"
@@ -35,6 +36,8 @@ install -Dm755 "$stage/$linux_binary" "$pkg/usr/bin/live-engine-soundboard"
 install -Dm755 "$stage/$linux_ui" "$pkg/usr/bin/live-engine-soundboard-ui"
 install -Dm644 packaging/live-engine-soundboard.desktop \
     "$pkg/usr/share/applications/live-engine-soundboard.desktop"
+install -Dm644 packaging/assets/icon.png \
+    "$pkg/usr/share/icons/hicolor/256x256/apps/live-engine-soundboard.png"
 mkdir -p "$pkg/DEBIAN"
 cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: live-engine-soundboard

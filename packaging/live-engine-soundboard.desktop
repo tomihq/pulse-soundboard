@@ -5,6 +5,6 @@ Comment=Import and play sound clips
 Comment[es]=Importá y reproducí sonidos
 Exec=/usr/bin/live-engine-soundboard-ui
 TryExec=/usr/bin/live-engine-soundboard-ui
-Icon=audio-x-generic
+Icon=live-engine-soundboard
 Terminal=false
 Categories=AudioVideo;Audio;

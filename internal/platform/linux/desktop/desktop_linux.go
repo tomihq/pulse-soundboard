@@ -33,6 +33,9 @@ import (
 //go:embed style.css
 var style string
 
+//go:embed icon.png
+var iconPNG []byte
+
 type board struct {
 	ctx       context.Context
 	view      *C.BoardView
@@ -113,6 +116,9 @@ func Run(ctx context.Context) error {
 	C.board_set_app_info(b.view, cVer, cRepo)
 	C.free(unsafe.Pointer(cVer))
 	C.free(unsafe.Pointer(cRepo))
+	if len(iconPNG) > 0 {
+		C.board_set_icon(b.view, unsafe.Pointer(&iconPNG[0]), C.int(len(iconPNG)))
+	}
 	b.restartInput()
 	b.pushSettingsToView()
 	C.board_run(b.view)

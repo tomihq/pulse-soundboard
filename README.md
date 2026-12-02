@@ -1,3 +1,5 @@
+![Live Engine Soundboard — pulse](packaging/assets/banner.png)
+
 # Live Engine Soundboard
 
 An offline, lightweight soundboard built for gaming, speedruns, and OBS streaming. Trigger sound clips with keyboard shortcuts without slowing down your game or getting in the way.

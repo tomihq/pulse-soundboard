@@ -114,6 +114,7 @@ var (
 	pFrameRect            = user32.NewProc("FrameRect")
 	pDrawTextW            = user32.NewProc("DrawTextW")
 	pLoadCursorW          = user32.NewProc("LoadCursorW")
+	pLoadIconW            = user32.NewProc("LoadIconW")
 	pEnableWindow         = user32.NewProc("EnableWindow")
 	pSetFocus             = user32.NewProc("SetFocus")
 	pSetScrollInfo        = user32.NewProc("SetScrollInfo")

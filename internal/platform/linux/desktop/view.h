@@ -30,5 +30,6 @@ void board_set_settings_state(BoardView *view, int global_enabled, const char *b
     const char *sort_mode, const char *assets_dir, const char *backend_status);
 void board_set_last_key(BoardView *view, const char *label);
 void board_set_app_info(BoardView *view, const char *version, const char *repo_url);
+void board_set_icon(BoardView *view, const void *png_data, int png_len);
 
 #endif

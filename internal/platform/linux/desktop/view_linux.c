@@ -859,3 +859,16 @@ void board_set_app_info(BoardView *view, const char *version, const char *repo_u
         gtk_link_button_set_uri(GTK_LINK_BUTTON(view->repo_link), view->repo_url);
     }
 }
+
+void board_set_icon(BoardView *view, const void *png_data, int png_len) {
+    if (!view || !png_data || png_len <= 0) return;
+    GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
+    if (gdk_pixbuf_loader_write(loader, (const guchar *)png_data, (gsize)png_len, NULL)) {
+        gdk_pixbuf_loader_close(loader, NULL);
+        GdkPixbuf *pix = gdk_pixbuf_loader_get_pixbuf(loader);
+        if (pix) {
+            gtk_window_set_icon(GTK_WINDOW(view->window), pix);
+        }
+    }
+    g_object_unref(loader);
+}

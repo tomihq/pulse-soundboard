@@ -135,7 +135,8 @@ func Run(ctx context.Context) error {
 	}()
 
 	cursor, _, _ := pLoadCursorW.Call(0, idcArrow)
-	b.registerClasses(cursor)
+	appIcon, _, _ := pLoadIconW.Call(hInst, 1)
+	b.registerClasses(cursor, appIcon)
 
 	hwnd, _, err := pCreateWindowExW.Call(
 		0,
@@ -180,7 +181,7 @@ func Run(ctx context.Context) error {
 	return nil
 }
 
-func (b *board) registerClasses(cursor uintptr) {
+func (b *board) registerClasses(cursor, appIcon uintptr) {
 	mainProc := syscall.NewCallback(func(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uintptr {
 		return b.mainWndProc(hwnd, uMsg, wParam, lParam)
 	})
@@ -209,9 +210,11 @@ func (b *board) registerClasses(cursor uintptr) {
 			cbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
 			lpfnWndProc:   c.proc,
 			hInstance:     b.hInst,
+			hIcon:         appIcon,
 			hCursor:       cursor,
 			hbrBackground: c.bg,
 			lpszClassName: u16(c.name),
+			hIconSm:       appIcon,
 		}
 		pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	}
@@ -358,6 +361,16 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 	switch uMsg {
 	case wmSize:
 		b.layoutMain()
+		return 0
+	case wmKeyDown, wmSysKeyDown:
+		if !b.capturing {
+			if sc := captureWinShortcut(uint16(wParam)); sc != "" {
+				if snd, ok := b.library.ByKey(sc); ok {
+					b.playSound(snd)
+					return 0
+				}
+			}
+		}
 		return 0
 	case wmDropFiles:
 		b.handleDrop(wParam)
