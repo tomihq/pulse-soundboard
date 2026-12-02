@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>live-engine-soundboard</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Live Engine Soundboard</name>
+  <summary>Lightweight offline soundboard for gaming and OBS</summary>
+  <description>
+    <p>
+      An offline, lightweight soundboard built for gaming, speedruns, and OBS streaming.
+      Drag and drop audio files, assign shortcuts with LiveSplit-style key detection,
+      and trigger clips without stealing keys from your game.
+    </p>
+  </description>
+  <launchable type="desktop-id">live-engine-soundboard.desktop</launchable>
+  <url type="homepage">https://github.com/tomihq/live-engine-soundboard</url>
+  <developer_name>tomihq</developer_name>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/tomihq/live-engine-soundboard/main/packaging/assets/banner.png</image>
+    </screenshot>
+  </screenshots>
+</component>

@@ -38,6 +38,9 @@ install -Dm644 packaging/live-engine-soundboard.desktop \
     "$pkg/usr/share/applications/live-engine-soundboard.desktop"
 install -Dm644 packaging/assets/icon.png \
     "$pkg/usr/share/icons/hicolor/256x256/apps/live-engine-soundboard.png"
+install -Dm644 packaging/live-engine-soundboard.metainfo.xml \
+    "$pkg/usr/share/metainfo/live-engine-soundboard.metainfo.xml"
+installed_kb=$(du -sk "$pkg" | cut -f1)
 mkdir -p "$pkg/DEBIAN"
 cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: live-engine-soundboard
@@ -45,10 +48,13 @@ Version: $version
 Section: sound
 Priority: optional
 Architecture: amd64
-Maintainer: Live Engine Soundboard contributors
+Installed-Size: $installed_kb
+Homepage: https://github.com/tomihq/live-engine-soundboard
+Maintainer: tomihq
 Depends: pipewire, pipewire-bin, libc6 (>= 2.34), libgtk-3-0t64 | libgtk-3-0
-Description: Offline soundboard for Ubuntu
- Import and play audio from a desktop window using the local PipeWire session.
+Description: Lightweight offline soundboard for gaming and OBS
+ Drag and drop audio files, assign shortcuts with LiveSplit-style key
+ detection, and trigger clips without stealing keys from your game.
 CONTROL
 dpkg-deb --root-owner-group --build "$pkg" "$stage/$deb"
 
