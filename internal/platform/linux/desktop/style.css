@@ -10,6 +10,33 @@ window.soundboard {
 .soundboard .empty {
   color: #ababba;
 }
+.soundboard .drop-zone {
+  border: 1px dashed #303038;
+  border-radius: 9px;
+  padding: 5px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.soundboard .drop-zone.drop-active {
+  background-color: #172138;
+  border-color: #81a9f8;
+}
+.soundboard .drop-hint {
+  background-color: #243e69;
+  border: 1px solid #81a9f8;
+  border-radius: 8px;
+  color: #f3f3f5;
+  font-weight: 700;
+  padding: 9px 16px;
+}
+.soundboard .ghost-slot {
+  background-color: rgba(129, 169, 248, 0.12);
+  border: 2px dashed #81a9f8;
+  border-radius: 9px;
+  padding: 13px;
+  color: #c8dbff;
+  font-weight: 700;
+  min-height: 112px;
+}
 .soundboard .slot {
   background-color: #17171b;
   border: 1px solid #303038;
@@ -22,6 +49,12 @@ window.soundboard {
 }
 .soundboard .slot-title {
   font-weight: 700;
+}
+.soundboard button.mini {
+  padding: 2px 7px;
+  min-height: 22px;
+  min-width: 24px;
+  font-size: 11px;
 }
 .soundboard button {
   background-image: none;
@@ -48,6 +81,48 @@ window.soundboard {
 .soundboard button.primary:hover {
   background-color: #d7e4ff;
 }
-.soundboard .error {
+.soundboard .error,
+.bind-dialog .error {
   color: #ffacac;
+}
+.bind-dialog .capture-box {
+  background-color: #1b2232;
+  border: 1px solid #81a9f8;
+  border-radius: 8px;
+  padding: 14px;
+  font-weight: 700;
+  color: #eef3ff;
+}
+.settings-dialog .section-title {
+  font-weight: 700;
+  margin-top: 6px;
+}
+.settings-dialog .muted {
+  color: #ababba;
+  font-size: 12px;
+}
+.settings-dialog .diag-key {
+  background-color: #171e2b;
+  border: 1px solid #364766;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-weight: 700;
+}
+.soundboard .footer-meta {
+  color: #8f8f9e;
+  font-size: 11px;
+}
+.soundboard button.link,
+.settings-dialog button.link {
+  background: transparent;
+  border: none;
+  padding: 0 4px;
+  min-height: 0;
+  color: #81a9f8;
+  font-size: 11px;
+}
+.soundboard button.link:hover,
+.settings-dialog button.link:hover {
+  text-decoration: underline;
+  background: transparent;
 }

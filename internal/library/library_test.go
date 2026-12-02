@@ -55,4 +55,34 @@ func TestLibraryPersistsEditsAndKeepsOriginalWhenRemoving(t *testing.T) {
 	if err != nil || third.ID <= second.ID {
 		t.Fatalf("ID was reused: %+v, %v", third, err)
 	}
+
+	// Test extended shortcuts (F-keys, numpad, modifiers) and Move/Reorder/Settings.
+	second.Key = "Ctrl+F9"
+	if err := reopened.Update(second); err != nil {
+		t.Fatalf("extended shortcut rejected: %v", err)
+	}
+	if got, ok := reopened.ByKey("ctrl+f9"); !ok || got.ID != second.ID {
+		t.Fatalf("ByKey(ctrl+f9) = %+v, %v", got, ok)
+	}
+	if FormatKey("kp_1") != "NUM 1" || FormatKey("ctrl+k") != "Ctrl + K" {
+		t.Fatalf("unexpected FormatKey output: %q %q", FormatKey("kp_1"), FormatKey("ctrl+k"))
+	}
+
+	if err := reopened.Move(third.ID, -1); err != nil {
+		t.Fatalf("Move failed: %v", err)
+	}
+	sounds := reopened.Sounds()
+	if len(sounds) != 2 || sounds[0].ID != third.ID {
+		t.Fatalf("unexpected order after Move: %+v", sounds)
+	}
+
+	s := reopened.LoadSettings()
+	s.InputBackend = "portal"
+	s.SortMode = "name"
+	if err := reopened.SaveSettings(s); err != nil {
+		t.Fatalf("SaveSettings failed: %v", err)
+	}
+	if got := reopened.LoadSettings(); got.InputBackend != "portal" || got.SortMode != "name" {
+		t.Fatalf("loaded settings mismatch: %+v", got)
+	}
 }

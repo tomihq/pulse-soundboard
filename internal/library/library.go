@@ -54,6 +54,14 @@ func Open(dir string) (*Library, error) {
 	return lib, nil
 }
 
+func (l *Library) Dir() string {
+	return l.dir
+}
+
+func (l *Library) SoundsDir() string {
+	return filepath.Join(l.dir, "sounds")
+}
+
 func (l *Library) Sounds() []Sound {
 	return slices.Clone(l.data.Sounds)
 }
@@ -68,9 +76,12 @@ func (l *Library) Find(id int) (Sound, bool) {
 }
 
 func (l *Library) ByKey(key string) (Sound, bool) {
-	key = strings.ToLower(key)
+	key = NormalizeKey(key)
+	if key == "" {
+		return Sound{}, false
+	}
 	for _, sound := range l.data.Sounds {
-		if key != "" && sound.Key == key {
+		if sound.Key == key {
 			return sound, true
 		}
 	}
@@ -128,6 +139,7 @@ func (l *Library) Add(path string) (Sound, error) {
 }
 
 func (l *Library) Update(sound Sound) error {
+	sound.Key = NormalizeKey(sound.Key)
 	if err := sound.validate(); err != nil {
 		return err
 	}
@@ -137,6 +149,72 @@ func (l *Library) Update(sound Sound) error {
 		return fmt.Errorf("sound %d not found", sound.ID)
 	}
 	sounds[index] = sound
+	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds})
+}
+
+func (l *Library) Move(id, delta int) error {
+	sounds := slices.Clone(l.data.Sounds)
+	idx := slices.IndexFunc(sounds, func(s Sound) bool { return s.ID == id })
+	if idx < 0 {
+		return fmt.Errorf("sound %d not found", id)
+	}
+	target := idx + delta
+	if target < 0 {
+		target = 0
+	}
+	if target >= len(sounds) {
+		target = len(sounds) - 1
+	}
+	if target == idx {
+		return nil
+	}
+	item := sounds[idx]
+	sounds = slices.Delete(sounds, idx, idx+1)
+	sounds = slices.Insert(sounds, target, item)
+	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds})
+}
+
+func (l *Library) Reorder(ids []int) error {
+	if len(ids) != len(l.data.Sounds) {
+		return errors.New("reorder: sound count mismatch")
+	}
+	byID := make(map[int]Sound, len(l.data.Sounds))
+	for _, s := range l.data.Sounds {
+		byID[s.ID] = s
+	}
+	next := make([]Sound, 0, len(ids))
+	seen := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		s, ok := byID[id]
+		if !ok || seen[id] {
+			return fmt.Errorf("reorder: invalid sound id %d", id)
+		}
+		seen[id] = true
+		next = append(next, s)
+	}
+	return l.save(catalog{NextID: l.data.NextID, Sounds: next})
+}
+
+func (l *Library) SortBy(mode string) error {
+	sounds := slices.Clone(l.data.Sounds)
+	switch mode {
+	case "name":
+		slices.SortStableFunc(sounds, func(a, b Sound) int {
+			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		})
+	case "recent":
+		slices.SortStableFunc(sounds, func(a, b Sound) int {
+			return b.ID - a.ID
+		})
+	case "oldest":
+		slices.SortStableFunc(sounds, func(a, b Sound) int {
+			return a.ID - b.ID
+		})
+	case "manual":
+		return nil
+	default:
+		return fmt.Errorf("unknown sort mode %q", mode)
+	}
 	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds})
 }
 
@@ -218,7 +296,7 @@ func (s Sound) validate() error {
 		return errors.New("choose a WAV, MP3 or OGG file")
 	}
 	if s.Key != "" && !ValidKey(s.Key) {
-		return errors.New("use one letter a–z or digit 0–9")
+		return errors.New("tecla o combinación no soportada")
 	}
 	if s.Volume < 0 || s.Volume > 100 {
 		return errors.New("volume must be between 0 and 100")
@@ -226,6 +304,129 @@ func (s Sound) validate() error {
 	return nil
 }
 
+// NormalizeKey canonicalizes a shortcut string such as "Ctrl+F9" -> "ctrl+f9".
+func NormalizeKey(raw string) string {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	if raw == "" {
+		return ""
+	}
+	parts := strings.Split(raw, "+")
+	var ctrl, alt, shift, sup bool
+	var base string
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		if i < len(parts)-1 {
+			switch p {
+			case "ctrl", "control":
+				ctrl = true
+			case "alt":
+				alt = true
+			case "shift":
+				shift = true
+			case "super", "win", "meta":
+				sup = true
+			default:
+				return ""
+			}
+		} else {
+			base = p
+		}
+	}
+	if !validBaseKey(base) {
+		return ""
+	}
+	var out []string
+	if ctrl {
+		out = append(out, "ctrl")
+	}
+	if alt {
+		out = append(out, "alt")
+	}
+	if shift {
+		out = append(out, "shift")
+	}
+	if sup {
+		out = append(out, "super")
+	}
+	out = append(out, base)
+	return strings.Join(out, "+")
+}
+
 func ValidKey(key string) bool {
-	return len(key) == 1 && ((key[0] >= 'a' && key[0] <= 'z') || (key[0] >= '0' && key[0] <= '9'))
+	if key == "" {
+		return false
+	}
+	return NormalizeKey(key) == key
+}
+
+// FormatKey formats a canonical shortcut for UI display (e.g. "kp_1" -> "NUM 1", "ctrl+k" -> "Ctrl + K").
+func FormatKey(key string) string {
+	key = NormalizeKey(key)
+	if key == "" {
+		return ""
+	}
+	parts := strings.Split(key, "+")
+	for i, p := range parts {
+		switch p {
+		case "ctrl":
+			parts[i] = "Ctrl"
+		case "alt":
+			parts[i] = "Alt"
+		case "shift":
+			parts[i] = "Shift"
+		case "super":
+			parts[i] = "Super"
+		case "kp_enter":
+			parts[i] = "NUM Enter"
+		case "kp_add":
+			parts[i] = "NUM +"
+		case "kp_sub":
+			parts[i] = "NUM -"
+		case "kp_mul":
+			parts[i] = "NUM *"
+		case "kp_div":
+			parts[i] = "NUM /"
+		case "kp_dec":
+			parts[i] = "NUM ."
+		case "space":
+			parts[i] = "Space"
+		case "pageup":
+			parts[i] = "PgUp"
+		case "pagedown":
+			parts[i] = "PgDn"
+		default:
+			if strings.HasPrefix(p, "kp_") && len(p) == 4 {
+				parts[i] = "NUM " + strings.ToUpper(p[3:])
+			} else {
+				parts[i] = strings.ToUpper(p)
+			}
+		}
+	}
+	return strings.Join(parts, " + ")
+}
+
+func validBaseKey(base string) bool {
+	if len(base) == 1 {
+		c := base[0]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			return true
+		}
+		switch c {
+		case '-', '=', '[', ']', ';', '\'', ',', '.', '/', '\\', '`':
+			return true
+		}
+		return false
+	}
+	switch base {
+	case "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+		"kp_0", "kp_1", "kp_2", "kp_3", "kp_4", "kp_5", "kp_6", "kp_7", "kp_8", "kp_9",
+		"kp_enter", "kp_add", "kp_sub", "kp_mul", "kp_div", "kp_dec",
+		"space", "tab", "insert", "delete", "home", "end", "pageup", "pagedown",
+		"up", "down", "left", "right":
+		return true
+	}
+	return false
 }

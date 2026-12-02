@@ -6,10 +6,12 @@
 typedef struct BoardView BoardView;
 
 enum {
-    BOARD_IMPORT = 1,
-    BOARD_BIND,
-    BOARD_PLAY,
-    BOARD_STOP
+    BOARD_PLAY = 1,
+    BOARD_STOP,
+    BOARD_REMOVE,
+    BOARD_MOVE_LEFT,
+    BOARD_MOVE_RIGHT,
+    BOARD_OPEN_ASSETS
 };
 
 int board_init(const char *css);
@@ -20,8 +22,13 @@ void board_run(BoardView *view);
 void board_quit(void);
 void board_notify(BoardView *view);
 void board_clear_slots(BoardView *view);
-void board_add_slot(BoardView *view, int64_t id, const char *name, const char *shortcut);
+void board_add_slot(BoardView *view, int64_t id, const char *name, const char *shortcut_label);
 void board_show_slots(BoardView *view, int has_slots);
+void board_scroll_to_last(BoardView *view);
 void board_status(BoardView *view, int64_t active, const char *message, int is_error);
+void board_set_settings_state(BoardView *view, int global_enabled, const char *backend_mode,
+    const char *sort_mode, const char *assets_dir, const char *backend_status);
+void board_set_last_key(BoardView *view, const char *label);
+void board_set_app_info(BoardView *view, const char *version, const char *repo_url);
 
 #endif

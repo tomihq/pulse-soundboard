@@ -18,9 +18,10 @@ dpkg --validate-version "$version"
 deb=live-engine-soundboard_${version}_amd64.deb
 
 export CGO_ENABLED=0 GOARCH=amd64 GOAMD64=v1
-GOOS=linux go build -trimpath -ldflags '-s -w' -o "$stage/$linux_binary" ./cmd/soundboard
-GOOS=linux CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$stage/$linux_ui" ./cmd/soundboard-ui
-GOOS=windows go build -trimpath -ldflags '-s -w' -o "$stage/$windows_binary" ./cmd/soundboard
+ldflags="-s -w -X github.com/tomihq/live-engine-soundboard/internal/version.Version=$version"
+GOOS=linux go build -trimpath -ldflags "$ldflags" -o "$stage/$linux_binary" ./cmd/soundboard
+GOOS=linux CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$stage/$linux_ui" ./cmd/soundboard-ui
+GOOS=windows go build -trimpath -ldflags "$ldflags" -o "$stage/$windows_binary" ./cmd/soundboard
 
 tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary"
 install -Dm755 "$stage/$windows_binary" "$stage/windows/Live Engine Soundboard.exe"
