@@ -2,6 +2,14 @@ name: Build release packages
 
 on:
   push:
+    branches: [main]
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'scripts/**'
+      - 'packaging/**'
+      - '.github/workflows/**'
     tags: ['v*']
   workflow_dispatch:
 
@@ -22,16 +30,16 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.mod
-      - name: Install GTK build dependencies
+      - name: Install GTK and X11/XI build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libgtk-3-dev
+          sudo apt-get install --no-install-recommends -y libgtk-3-dev libxi-dev libx11-dev
       - run: go vet ./...
       - run: go test ./...
       - name: Build and verify packages
         shell: bash
         run: |
-          version=0.0.0~ci
+          version="0.2.0~main.${GITHUB_RUN_NUMBER}.${GITHUB_SHA::7}"
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             if [[ ! $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
               echo "Expected a tag such as v0.1.0 or v0.1.0-probe3." >&2
@@ -89,3 +97,45 @@ jobs:
             "dist/release/live-engine-soundboard-windows-amd64.zip#Windows x64 — Portable (.zip)" \
             "${packages[0]}#Ubuntu x64 — Instalador (.deb)" \
             "dist/release/live-engine-soundboard-linux-amd64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
+
+  publish_latest:
+    needs: [windows, packages]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: soundboard-release-packages
+          path: dist/release/
+      - name: Update rolling 'latest' release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          packages=(dist/release/live-engine-soundboard_*_amd64.deb)
+          if [[ ${#packages[@]} -ne 1 || ! -f ${packages[0]} ]]; then
+            echo "Expected exactly one Ubuntu installer." >&2
+            exit 1
+          fi
+          cp "${packages[0]}" dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb
+          cp dist/release/live-engine-soundboard-linux-amd64.tar.gz dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz
+          cp dist/release/live-engine-soundboard-windows-amd64.zip dist/release/Live-Engine-Soundboard-Windows-x64.zip
+          notes="Build automático desde \`main\` (${GITHUB_SHA::7}, run #${GITHUB_RUN_NUMBER})."
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --prerelease --notes "$notes" --target "$GITHUB_SHA"
+            gh release upload latest --repo "$GITHUB_REPOSITORY" --clobber \
+              "dist/release/Live-Engine-Soundboard-Windows-x64.zip#Windows x64 — Portable (.zip)" \
+              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
+              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
+          else
+            gh release create latest --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "Live Engine Soundboard (latest main)" --notes "$notes" \
+              "dist/release/Live-Engine-Soundboard-Windows-x64.zip#Windows x64 — Portable (.zip)" \
+              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
+              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
+          fi
