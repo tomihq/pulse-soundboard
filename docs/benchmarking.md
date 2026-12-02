@@ -8,7 +8,7 @@ Run the opt-in endpoint test from the repository root using a native Windows Go 
 
 ```powershell
 $env:SOUNDBOARD_TEST_WASAPI = '1'
-go test -v -count=3 -run '^TestWASAPIIdle$' ./internal/audio
+go test -v -count=3 -run '^TestWASAPIIdle$' ./internal/platform/windows
 Remove-Item Env:SOUNDBOARD_TEST_WASAPI
 ```
 

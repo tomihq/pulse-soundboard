@@ -1,6 +1,13 @@
 # Architecture and implementation plan
 
-The repository starts empty. The first milestone is a Windows x64 console prototype with a global play shortcut and one predecoded clip. Validate the idle execution model on Windows before starting the GUI.
+The console prototype plays one predecoded clip. Windows x64 uses global shortcuts and WASAPI. Linux provides terminal commands for development on Ubuntu. Validate the idle execution model on Windows before starting the GUI.
+
+## Platform boundaries
+
+- `internal/playback` owns decoded stereo PCM and per-playback cursors. It has no device, input, filesystem or process dependencies.
+- `internal/audio` loads local WAV files into the shared clip model. The common CLI handles WAV selection and the built-in tone.
+- `internal/platform/windows` owns the WASAPI stream, event waits, drain and device lifecycle. `internal/hotkeys` owns Win32 shortcut registration and message delivery.
+- `internal/platform/linux` prepares a WAVE stream from the shared PCM and sends it to the local PipeWire session through `pw-play`. It starts a child process only during playback. The Linux CLI waits for terminal input and owns cancellation and process completion. Linux playback is a development probe. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
 
 ## Dependency assessment
 

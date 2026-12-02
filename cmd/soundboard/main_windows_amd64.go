@@ -7,8 +7,9 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/tomihq/live-engine-soundboard/internal/audio"
 	"github.com/tomihq/live-engine-soundboard/internal/hotkeys"
+	"github.com/tomihq/live-engine-soundboard/internal/platform/windows"
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 const (
@@ -17,33 +18,15 @@ const (
 	statsID
 )
 
-func main() {
-	wav := flag.String("wav", "", "48 kHz mono or stereo PCM16 WAV file (defaults to a test tone)")
-	diagnostics := flag.Bool("diagnostics", false, "enable render counters and the Ctrl+Alt+F11 shortcut")
-	flag.Parse()
-	if flag.NArg() != 0 {
-		flag.Usage()
-		os.Exit(2)
-	}
-
-	if err := run(*wav, *diagnostics); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+type platformOptions struct {
+	diagnostics bool
 }
 
-func run(wav string, diagnostics bool) (runErr error) {
-	var clip []float32
-	if wav == "" {
-		clip = audio.Tone()
-	} else {
-		var err error
-		clip, err = audio.LoadWAV(wav)
-		if err != nil {
-			return fmt.Errorf("load clip: %w", err)
-		}
-	}
+func (o *platformOptions) registerFlags() {
+	flag.BoolVar(&o.diagnostics, "diagnostics", false, "enable render counters and the Ctrl+Alt+F11 shortcut")
+}
 
+func (o platformOptions) run(clip playback.Clip) (runErr error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	threadID := hotkeys.NewQueue()
@@ -61,7 +44,7 @@ func run(wav string, diagnostics bool) (runErr error) {
 		{playID, hotkeys.F9, "Ctrl+Alt+F9"},
 		{stopID, hotkeys.F10, "Ctrl+Alt+F10"},
 	}
-	if diagnostics {
+	if o.diagnostics {
 		bindings = append(bindings, binding{statsID, hotkeys.F11, "Ctrl+Alt+F11"})
 	}
 	for _, binding := range bindings {
@@ -71,14 +54,14 @@ func run(wav string, diagnostics bool) (runErr error) {
 		defer hotkeys.Unregister(binding.id)
 	}
 
-	worker, err := audio.StartWorker(clip, diagnostics, func() { hotkeys.Quit(threadID) })
+	worker, err := windows.StartWorker(clip, o.diagnostics, func() { hotkeys.Quit(threadID) })
 	if err != nil {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, worker.Close()) }()
 	fmt.Printf("Live Engine Soundboard probe (PID %d)\n", os.Getpid())
 	fmt.Println("Ctrl+Alt+F9 plays. Ctrl+Alt+F10 stops. Ctrl+C in this console quits.")
-	if diagnostics {
+	if o.diagnostics {
 		fmt.Println("Ctrl+Alt+F11 prints the diagnostic counters.")
 	}
 

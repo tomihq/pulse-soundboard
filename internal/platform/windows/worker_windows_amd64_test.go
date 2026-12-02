@@ -1,9 +1,11 @@
-package audio
+package windows
 
 import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 // Requires an enabled default playback endpoint on a real Windows system.
@@ -12,7 +14,7 @@ func TestWASAPIIdle(t *testing.T) {
 		t.Skip("set SOUNDBOARD_TEST_WASAPI=1 on Windows with an audio endpoint")
 	}
 	failed := make(chan struct{})
-	w, err := StartWorker(Tone(), true, func() { close(failed) })
+	w, err := StartWorker(playback.Tone(), true, func() { close(failed) })
 	if err != nil {
 		t.Fatal(err)
 	}

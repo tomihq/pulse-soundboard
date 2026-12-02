@@ -1,8 +1,10 @@
-package audio
+package windows
 
 import (
 	"reflect"
 	"testing"
+
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 type testStream struct {
@@ -17,7 +19,7 @@ func (*testStream) capacity() uint32 { return 2 }
 func (s *testStream) padding() (uint32, error) { return s.queued, nil }
 
 func (s *testStream) write(samples []float32) error {
-	s.queued += uint32(len(samples) / Channels)
+	s.queued += uint32(len(samples) / playback.Channels)
 	s.last = samples
 	return nil
 }
@@ -35,7 +37,11 @@ func (s *testStream) stop() error {
 
 func TestPlayerDrainsBeforeStoppingAndCanRestart(t *testing.T) {
 	s := &testStream{}
-	p := player{stream: s, clip: []float32{1, 1, 2, 2, 3, 3}}
+	clip, err := playback.NewClip([]float32{1, 1, 2, 2, 3, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := player{stream: s, cursor: clip.Cursor()}
 	if p.running || s.starts != 0 {
 		t.Fatal("player must initialize stopped")
 	}
@@ -76,7 +82,11 @@ func TestPlayerDrainsBeforeStoppingAndCanRestart(t *testing.T) {
 
 func TestPlayerRetriggerAndExplicitStop(t *testing.T) {
 	s := &testStream{}
-	p := player{stream: s, clip: []float32{1, 1, 2, 2, 3, 3}}
+	clip, err := playback.NewClip([]float32{1, 1, 2, 2, 3, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := player{stream: s, cursor: clip.Cursor()}
 	if err := p.play(); err != nil {
 		t.Fatal(err)
 	}
@@ -102,9 +112,9 @@ func TestPlayerRetriggerAndExplicitStop(t *testing.T) {
 
 func TestRenderPathAllocations(t *testing.T) {
 	s := &testStream{}
-	p := player{stream: s, clip: Tone(), running: true}
+	p := player{stream: s, cursor: playback.Tone().Cursor(), running: true}
 	allocs := testing.AllocsPerRun(100, func() {
-		p.cursor = 0
+		p.cursor.Rewind()
 		s.queued = 0
 		if err := p.onRenderEvent(); err != nil {
 			t.Fatal(err)

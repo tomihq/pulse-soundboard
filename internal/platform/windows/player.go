@@ -1,10 +1,8 @@
-package audio
+package windows
 
-import "errors"
-
-const (
-	SampleRate = 48000
-	Channels   = 2
+import (
+	"errors"
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 // The stream and player belong to the audio worker.
@@ -18,13 +16,12 @@ type renderStream interface {
 
 type player struct {
 	stream  renderStream
-	clip    []float32
-	cursor  int
+	cursor  playback.Cursor
 	running bool
 }
 
 func (p *player) play() error {
-	p.cursor = 0
+	p.cursor.Rewind()
 	if p.running {
 		return nil
 	}
@@ -43,27 +40,22 @@ func (p *player) onRenderEvent() error {
 	if err != nil {
 		return err
 	}
-	if p.cursor == len(p.clip) && padding == 0 {
+	if p.cursor.Exhausted() && padding == 0 {
 		return p.stop()
 	}
 	capacity := p.stream.capacity()
 	if padding > capacity {
-		return errors.New("WASAPI reported padding larger than the render buffer")
+		return errors.New("audio stream reported padding larger than the render buffer")
 	}
 	return p.fill(capacity - padding)
 }
 
 func (p *player) fill(frames uint32) error {
-	count := min(int(frames)*Channels, len(p.clip)-p.cursor)
-	if count == 0 {
+	samples := p.cursor.Next(frames)
+	if len(samples) == 0 {
 		return nil
 	}
-	end := p.cursor + count
-	if err := p.stream.write(p.clip[p.cursor:end]); err != nil {
-		return err
-	}
-	p.cursor = end
-	return nil
+	return p.stream.write(samples)
 }
 
 func (p *player) stop() error {

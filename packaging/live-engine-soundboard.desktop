@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Live Engine Soundboard
+Comment=Play sound clips from a terminal
+Comment[es]=Reproduce clips de audio desde una terminal
+Exec=/usr/bin/live-engine-soundboard
+TryExec=/usr/bin/live-engine-soundboard
+Icon=audio-x-generic
+Terminal=true
+Categories=AudioVideo;Audio;

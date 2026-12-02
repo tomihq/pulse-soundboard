@@ -1,11 +1,11 @@
-package audio
+package windows
 
 import (
 	"fmt"
 	"syscall"
 	"unsafe"
 
-	win "github.com/tomihq/live-engine-soundboard/internal/platform/windows"
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 var (
@@ -128,10 +128,10 @@ func openDefaultStream(event syscall.Handle) (*wasapiStream, error) {
 func (s *wasapiStream) initialize() error {
 	format := waveFormat{
 		tag:            waveFormatIEEEFloat,
-		channels:       Channels,
-		rate:           SampleRate,
-		bytesPerSecond: SampleRate * Channels * 4,
-		blockAlign:     Channels * 4,
+		channels:       playback.Channels,
+		rate:           playback.SampleRate,
+		bytesPerSecond: playback.SampleRate * playback.Channels * 4,
+		blockAlign:     playback.Channels * 4,
 		bitsPerSample:  32,
 	}
 	result := s.client.call(initializeSlot, sharedMode, eventCallback|autoConvertPCM|srcDefaultQuality,
@@ -170,7 +170,7 @@ func (s *wasapiStream) padding() (uint32, error) {
 }
 
 func (s *wasapiStream) write(samples []float32) error {
-	frames := uintptr(len(samples) / Channels)
+	frames := uintptr(len(samples) / playback.Channels)
 	var buffer *float32
 	result, _, _ := syscall.SyscallN(s.render.vtable[getBufferSlot],
 		uintptr(unsafe.Pointer(s.render)), frames, uintptr(unsafe.Pointer(&buffer)))
@@ -183,7 +183,7 @@ func (s *wasapiStream) write(samples []float32) error {
 }
 
 func (s *wasapiStream) start() error {
-	if err := win.Reset(s.event); err != nil {
+	if err := Reset(s.event); err != nil {
 		return err
 	}
 	return checkHRESULT("start WASAPI stream", s.client.call(startSlot))

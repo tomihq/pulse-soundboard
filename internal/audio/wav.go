@@ -5,39 +5,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
+
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
-// Tone builds the default probe clip with a short fade at both ends.
-func Tone() []float32 {
-	const frames = SampleRate / 2
-	const fadeFrames = SampleRate / 100
-	clip := make([]float32, frames*Channels)
-	for frame := range frames {
-		envelope := float64(min(frame, frames-1-frame, fadeFrames)) / fadeFrames
-		sample := float32(.15 * envelope * math.Sin(2*math.Pi*440*float64(frame)/SampleRate))
-		clip[frame*Channels] = sample
-		clip[frame*Channels+1] = sample
-	}
-	return clip
-}
-
 // LoadWAV decodes up to one minute of 48 kHz mono or stereo PCM16 to stereo float32.
-func LoadWAV(path string) ([]float32, error) {
+func LoadWAV(path string) (playback.Clip, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return playback.Clip{}, err
 	}
 	defer file.Close()
 	stat, err := file.Stat()
 	if err != nil {
-		return nil, err
+		return playback.Clip{}, err
 	}
 	if !stat.Mode().IsRegular() {
-		return nil, errors.New("WAV must be a regular local file")
+		return playback.Clip{}, errors.New("WAV must be a regular local file")
 	}
-	return decodeWAV(file, stat.Size())
+	samples, err := decodeWAV(file, stat.Size())
+	if err != nil {
+		return playback.Clip{}, err
+	}
+	return playback.NewClip(samples)
 }
 
 func decodeWAV(input io.ReaderAt, size int64) ([]float32, error) {
@@ -80,9 +71,9 @@ func decodeWAV(input io.ReaderAt, size int64) ([]float32, error) {
 			}
 			channels = int(binary.LittleEndian.Uint16(format[2:4]))
 			if binary.LittleEndian.Uint16(format[:2]) != 1 ||
-				binary.LittleEndian.Uint32(format[4:8]) != SampleRate ||
+				binary.LittleEndian.Uint32(format[4:8]) != playback.SampleRate ||
 				binary.LittleEndian.Uint16(format[14:16]) != 16 ||
-				(channels != 1 && channels != Channels) ||
+				(channels != 1 && channels != playback.Channels) ||
 				int(binary.LittleEndian.Uint16(format[12:14])) != channels*2 {
 				return nil, errors.New("expected 48 kHz PCM16 WAV with one or two channels")
 			}
@@ -99,12 +90,12 @@ func decodeWAV(input io.ReaderAt, size int64) ([]float32, error) {
 		return nil, errors.New("WAV is missing complete PCM frames")
 	}
 	frameCount := dataSize / int64(channels*2)
-	if frameCount > SampleRate*60 {
+	if frameCount > playback.SampleRate*60 {
 		return nil, errors.New("WAV exceeds the prototype's 60 second limit")
 	}
 	frames := int(frameCount)
 	reader := io.NewSectionReader(input, dataOffset, dataSize)
-	clip := make([]float32, frames*Channels)
+	clip := make([]float32, frames*playback.Channels)
 	var block [4096]byte
 	for frame := 0; frame < frames; {
 		count := min(len(block)/(channels*2), frames-frame)
@@ -113,7 +104,7 @@ func decodeWAV(input io.ReaderAt, size int64) ([]float32, error) {
 		}
 		for i := range count {
 			source := i * channels * 2
-			dest := (frame + i) * Channels
+			dest := (frame + i) * playback.Channels
 			clip[dest] = pcm16(block[source:])
 			clip[dest+1] = pcm16(block[source+(channels-1)*2:])
 		}

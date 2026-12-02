@@ -1,4 +1,4 @@
-package audio
+package windows
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"time"
 
-	win "github.com/tomihq/live-engine-soundboard/internal/platform/windows"
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 type command struct {
@@ -37,11 +37,11 @@ type Worker struct {
 	stats    *counters
 }
 
-func StartWorker(clip []float32, diagnostics bool, onFailure func()) (*Worker, error) {
-	if len(clip) == 0 || len(clip)%Channels != 0 {
+func StartWorker(clip playback.Clip, diagnostics bool, onFailure func()) (*Worker, error) {
+	if clip.Frames() == 0 {
 		return nil, errors.New("expected non-empty stereo PCM")
 	}
-	wake, err := win.NewEvent()
+	wake, err := NewEvent()
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (w *Worker) Stop() (bool, error) {
 func (w *Worker) send(cmd command) (bool, error) {
 	select {
 	case w.commands <- cmd:
-		return true, win.Signal(w.wake)
+		return true, Signal(w.wake)
 	default:
 		return false, nil
 	}
@@ -111,14 +111,14 @@ func (w *Worker) Snapshot() Stats {
 
 func (w *Worker) Close() error {
 	close(w.quit)
-	if err := win.Signal(w.wake); err != nil {
+	if err := Signal(w.wake); err != nil {
 		return err
 	}
 	err := <-w.done
 	return errors.Join(err, syscall.CloseHandle(w.wake))
 }
 
-func (w *Worker) run(clip []float32, ready chan<- struct{}) error {
+func (w *Worker) run(clip playback.Clip, ready chan<- struct{}) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	result, _, _ := coInitializeEx.Call(0, 0) // COINIT_MULTITHREADED
@@ -127,7 +127,7 @@ func (w *Worker) run(clip []float32, ready chan<- struct{}) error {
 	}
 	defer coUninitialize.Call()
 
-	renderEvent, err := win.NewEvent()
+	renderEvent, err := NewEvent()
 	if err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func (w *Worker) run(clip []float32, ready chan<- struct{}) error {
 	}
 	defer stream.close()
 
-	p := player{stream: stream, clip: clip}
+	p := player{stream: stream, cursor: clip.Cursor()}
 	events := [...]syscall.Handle{w.wake, renderEvent}
 	close(ready)
 	for {
@@ -147,7 +147,7 @@ func (w *Worker) run(clip []float32, ready chan<- struct{}) error {
 		if p.running {
 			waitSet = events[:]
 		}
-		index, err := win.Wait(waitSet)
+		index, err := Wait(waitSet)
 		if err != nil {
 			return err
 		}

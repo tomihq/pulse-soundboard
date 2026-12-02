@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"reflect"
 	"testing"
+
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 func pcmWAV(channels uint16, samples []uint16) []byte {
@@ -16,8 +18,8 @@ func pcmWAV(channels uint16, samples []uint16) []byte {
 	binary.Write(&file, binary.LittleEndian, uint32(16))
 	binary.Write(&file, binary.LittleEndian, uint16(1))
 	binary.Write(&file, binary.LittleEndian, channels)
-	binary.Write(&file, binary.LittleEndian, uint32(SampleRate))
-	binary.Write(&file, binary.LittleEndian, uint32(SampleRate)*uint32(channels)*2)
+	binary.Write(&file, binary.LittleEndian, uint32(playback.SampleRate))
+	binary.Write(&file, binary.LittleEndian, uint32(playback.SampleRate)*uint32(channels)*2)
 	binary.Write(&file, binary.LittleEndian, channels*2)
 	binary.Write(&file, binary.LittleEndian, uint16(16))
 	file.WriteString("data")
