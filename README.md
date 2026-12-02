@@ -14,13 +14,13 @@ An offline, lightweight soundboard built for gaming, speedruns, and OBS streamin
 
 ## Download
 
-Get the latest build directly from **[GitHub Releases (latest)](https://github.com/tomihq/live-engine-soundboard/releases/tag/latest)** (or browse all versions in [Releases](https://github.com/tomihq/live-engine-soundboard/releases)):
+Get the latest build from **[GitHub Releases](https://github.com/tomihq/live-engine-soundboard/releases)** (the newest version is always at the top):
 
 | System | Package | How to run |
 | --- | --- | --- |
-| **Ubuntu x64** | `Live-Engine-Soundboard-Ubuntu-x64.deb` | Open the `.deb` file to install, then launch **Pulse Soundboard** from your apps menu. |
-| **Ubuntu x64 (Portable)** | `Live-Engine-Soundboard-Ubuntu-x64.tar.gz` | Extract the archive and run `live-engine-soundboard-ui`. |
-| **Windows x64 (Portable)** | `Live-Engine-Soundboard-Windows-x64.zip` | Extract the folder and open **Pulse Soundboard.exe**. |
+| **Ubuntu x64** | `Pulse-Soundboard-*-Ubuntu-x64.deb` | Open the `.deb` file to install, then launch **Pulse Soundboard** from your apps menu. |
+| **Ubuntu x64 (Portable)** | `Pulse-Soundboard-*-Ubuntu-x64.tar.gz` | Extract the archive and run `live-engine-soundboard-ui`. |
+| **Windows x64 (Portable)** | `Pulse-Soundboard-*-Windows-x64.zip` | Extract the folder and open **Pulse Soundboard.exe**. |
 
 > **Updating:** Installing a newer `.deb` (or extracting a newer Windows `.zip` into the same folder) replaces the app while keeping all your saved sounds and settings. You can check your installed version anytime in the bottom-right corner or inside **⚙ Ajustes** (Settings).
 

@@ -39,7 +39,7 @@ jobs:
       - name: Build and verify packages
         shell: bash
         run: |
-          version="0.2.0~main.${GITHUB_RUN_NUMBER}.${GITHUB_SHA::7}"
+          version="0.2.0~build${GITHUB_RUN_NUMBER}"
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             if [[ ! $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
               echo "Expected a tag such as v0.1.0 or v0.1.0-probe3." >&2
@@ -98,7 +98,7 @@ jobs:
             "${packages[0]}#Ubuntu x64 — Instalador (.deb)" \
             "dist/release/live-engine-soundboard-linux-amd64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
 
-  publish_latest:
+  publish_main:
     needs: [windows, packages]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -112,7 +112,7 @@ jobs:
         with:
           name: soundboard-release-packages
           path: dist/release/
-      - name: Update rolling 'latest' release
+      - name: Publish versioned build and prune old auto-builds
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -122,20 +122,25 @@ jobs:
             echo "Expected exactly one Ubuntu installer." >&2
             exit 1
           fi
-          cp "${packages[0]}" dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb
-          cp dist/release/live-engine-soundboard-linux-amd64.tar.gz dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz
-          cp dist/release/live-engine-soundboard-windows-amd64.zip dist/release/Live-Engine-Soundboard-Windows-x64.zip
-          notes="Build automático desde \`main\` (${GITHUB_SHA::7}, run #${GITHUB_RUN_NUMBER})."
-          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit latest --repo "$GITHUB_REPOSITORY" --prerelease --notes "$notes" --target "$GITHUB_SHA"
-            gh release upload latest --repo "$GITHUB_REPOSITORY" --clobber \
-              "dist/release/Live-Engine-Soundboard-Windows-x64.zip#Windows x64 — Portable (.zip)" \
-              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
-              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
-          else
-            gh release create latest --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-              --title "Pulse Soundboard (latest main)" --notes "$notes" \
-              "dist/release/Live-Engine-Soundboard-Windows-x64.zip#Windows x64 — Portable (.zip)" \
-              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
-              "dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
-          fi
+          tag="build-${GITHUB_RUN_NUMBER}"
+          version="0.2.0~build${GITHUB_RUN_NUMBER}"
+          cp "${packages[0]}" "dist/release/Pulse-Soundboard-${version}-Ubuntu-x64.deb"
+          cp dist/release/live-engine-soundboard-linux-amd64.tar.gz "dist/release/Pulse-Soundboard-${version}-Ubuntu-x64.tar.gz"
+          cp dist/release/live-engine-soundboard-windows-amd64.zip "dist/release/Pulse-Soundboard-${version}-Windows-x64.zip"
+          notes="Build automático desde \`main\` (commit \`${GITHUB_SHA::7}\`, versión \`v${version}\`)."
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Pulse Soundboard v${version}" --notes "$notes" \
+            "dist/release/Pulse-Soundboard-${version}-Windows-x64.zip#Windows x64 — Portable (.zip)" \
+            "dist/release/Pulse-Soundboard-${version}-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
+            "dist/release/Pulse-Soundboard-${version}-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
+
+          # Keep the last 10 auto-builds (build-*) and prune older ones without touching manual v* releases.
+          mapfile -t old_tags < <(
+            gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+              --jq 'map(select(.tagName | startswith("build-"))) | sort_by(.createdAt) | reverse | .[10:] | .[].tagName'
+          )
+          for old in "${old_tags[@]}"; do
+            if [[ -n $old ]]; then
+              gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            fi
+          done
