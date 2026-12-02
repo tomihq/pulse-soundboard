@@ -11,6 +11,7 @@ trap 'exit 1' HUP INT TERM
 linux_binary=soundboard-probe-linux
 linux_ui=live-engine-soundboard-ui
 windows_binary=soundboard-probe.exe
+windows_ui=live-engine-soundboard-ui.exe
 linux_archive=live-engine-soundboard-linux-amd64.tar.gz
 windows_archive=live-engine-soundboard-windows-amd64.zip
 version=${1:-0.1.0~probe3}
@@ -22,9 +23,10 @@ ldflags="-s -w -X github.com/tomihq/live-engine-soundboard/internal/version.Vers
 GOOS=linux go build -trimpath -ldflags "$ldflags" -o "$stage/$linux_binary" ./cmd/soundboard
 GOOS=linux CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$stage/$linux_ui" ./cmd/soundboard-ui
 GOOS=windows go build -trimpath -ldflags "$ldflags" -o "$stage/$windows_binary" ./cmd/soundboard
+GOOS=windows go build -trimpath -ldflags "$ldflags -H windowsgui" -o "$stage/$windows_ui" ./cmd/soundboard-ui
 
 tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary"
-install -Dm755 "$stage/$windows_binary" "$stage/windows/Live Engine Soundboard.exe"
+install -Dm755 "$stage/$windows_ui" "$stage/windows/Live Engine Soundboard.exe"
 install -m644 packaging/LEEME-Windows.txt "$stage/windows/LEEME.txt"
 (cd "$stage/windows" && zip -q "../$windows_archive" "Live Engine Soundboard.exe" LEEME.txt)
 
