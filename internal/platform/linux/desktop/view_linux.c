@@ -538,7 +538,7 @@ int board_init(const char *css) {
     if (!gtk_init_check(NULL, NULL)) {
         return 0;
     }
-    g_set_application_name("Live Engine Soundboard");
+    g_set_application_name("Pulse Soundboard");
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", TRUE, NULL);
     GtkCssProvider *provider = gtk_css_provider_new();
     gtk_css_provider_load_from_data(provider, css, -1, NULL);
@@ -550,7 +550,7 @@ int board_init(const char *css) {
 
 void board_start_error(const char *message) {
     GtkWidget *dialog = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR,
-        GTK_BUTTONS_CLOSE, "Live Engine Soundboard");
+        GTK_BUTTONS_CLOSE, "Pulse Soundboard");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", message);
     gtk_dialog_run(GTK_DIALOG(dialog));
     gtk_widget_destroy(dialog);
@@ -566,14 +566,14 @@ BoardView *board_new(uintptr_t handle) {
     view->wake = wake;
     view->global_enabled = TRUE;
     view->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(view->window), "Live Engine Soundboard");
+    gtk_window_set_title(GTK_WINDOW(view->window), "Pulse Soundboard");
     gtk_window_set_default_size(GTK_WINDOW(view->window), 860, 520);
     gtk_widget_set_size_request(view->window, 400, 320);
     gtk_window_set_icon_name(GTK_WINDOW(view->window), "audio-x-generic");
     gtk_style_context_add_class(gtk_widget_get_style_context(view->window), "soundboard");
 
     GtkWidget *header = gtk_header_bar_new();
-    gtk_header_bar_set_title(GTK_HEADER_BAR(header), "Live Engine Soundboard");
+    gtk_header_bar_set_title(GTK_HEADER_BAR(header), "Pulse Soundboard");
     gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(header), TRUE);
     GtkWidget *settings_btn = gtk_button_new_with_label("⚙ Ajustes");
     g_signal_connect(settings_btn, "clicked", G_CALLBACK(open_settings), view);

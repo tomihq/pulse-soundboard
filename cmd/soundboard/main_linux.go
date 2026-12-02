@@ -51,7 +51,7 @@ func (o platformOptions) run(clip playback.Clip) error {
 
 	c := console{ctx: ctx, player: player, library: lib}
 	defer c.stop()
-	fmt.Println("Live Engine Soundboard. Type help for commands.")
+	fmt.Println("Pulse Soundboard. Type help for commands.")
 	commands := input.read(ctx)
 	for {
 		select {

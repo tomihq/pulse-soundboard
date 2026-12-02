@@ -92,7 +92,7 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Live Engine Soundboard $GITHUB_REF_NAME" \
+            --title "Pulse Soundboard $GITHUB_REF_NAME" \
             --notes-file packaging/RELEASE-NOTES.md "${flags[@]}" \
             "dist/release/live-engine-soundboard-windows-amd64.zip#Windows x64 — Portable (.zip)" \
             "${packages[0]}#Ubuntu x64 — Instalador (.deb)" \
@@ -134,7 +134,7 @@ jobs:
               "dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"
           else
             gh release create latest --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-              --title "Live Engine Soundboard (latest main)" --notes "$notes" \
+              --title "Pulse Soundboard (latest main)" --notes "$notes" \
               "dist/release/Live-Engine-Soundboard-Windows-x64.zip#Windows x64 — Portable (.zip)" \
               "dist/release/Live-Engine-Soundboard-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
               "dist/release/Live-Engine-Soundboard-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"

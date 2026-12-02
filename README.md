@@ -1,6 +1,6 @@
-![Live Engine Soundboard — pulse](packaging/assets/banner.png)
+![Pulse Soundboard](packaging/assets/banner.png)
 
-# Live Engine Soundboard
+# Pulse Soundboard
 
 An offline, lightweight soundboard built for gaming, speedruns, and OBS streaming. Trigger sound clips with keyboard shortcuts without slowing down your game or getting in the way.
 
@@ -18,9 +18,9 @@ Get the latest build directly from **[GitHub Releases (latest)](https://github.c
 
 | System | Package | How to run |
 | --- | --- | --- |
-| **Ubuntu x64** | `Live-Engine-Soundboard-Ubuntu-x64.deb` | Open the `.deb` file to install, then launch **Live Engine Soundboard** from your apps menu. |
+| **Ubuntu x64** | `Live-Engine-Soundboard-Ubuntu-x64.deb` | Open the `.deb` file to install, then launch **Pulse Soundboard** from your apps menu. |
 | **Ubuntu x64 (Portable)** | `Live-Engine-Soundboard-Ubuntu-x64.tar.gz` | Extract the archive and run `live-engine-soundboard-ui`. |
-| **Windows x64 (Portable)** | `Live-Engine-Soundboard-Windows-x64.zip` | Extract the folder and open **Live Engine Soundboard.exe**. |
+| **Windows x64 (Portable)** | `Live-Engine-Soundboard-Windows-x64.zip` | Extract the folder and open **Pulse Soundboard.exe**. |
 
 > **Updating:** Installing a newer `.deb` (or extracting a newer Windows `.zip` into the same folder) replaces the app while keeping all your saved sounds and settings. You can check your installed version anytime in the bottom-right corner or inside **⚙ Ajustes** (Settings).
 

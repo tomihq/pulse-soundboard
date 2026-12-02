@@ -27,9 +27,9 @@ GOOS=windows go build -trimpath -ldflags "$win_ldflags" -o "$stage/$windows_bina
 GOOS=windows go build -trimpath -ldflags "$win_ldflags -H windowsgui" -o "$stage/$windows_ui" ./cmd/soundboard-ui
 
 tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary"
-install -Dm755 "$stage/$windows_ui" "$stage/windows/Live Engine Soundboard.exe"
+install -Dm755 "$stage/$windows_ui" "$stage/windows/Pulse Soundboard.exe"
 install -m644 packaging/LEEME-Windows.txt "$stage/windows/LEEME.txt"
-(cd "$stage/windows" && zip -q "../$windows_archive" "Live Engine Soundboard.exe" LEEME.txt)
+(cd "$stage/windows" && zip -q "../$windows_archive" "Pulse Soundboard.exe" LEEME.txt)
 
 pkg="$stage/deb"
 install -Dm755 "$stage/$linux_binary" "$pkg/usr/bin/live-engine-soundboard"

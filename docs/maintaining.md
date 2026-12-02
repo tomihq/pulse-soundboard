@@ -1,4 +1,4 @@
-# Maintaining Live Engine Soundboard
+# Maintaining Pulse Soundboard
 
 ## Run from source
 
@@ -35,7 +35,7 @@ Run **Build release packages** from GitHub Actions to build and inspect the down
 To publish the version to Releases, push an annotated version tag on the commit you want to ship. The workflow waits for the Windows checks and Ubuntu packages before publishing. A tag with a suffix such as `-probe3` becomes a GitHub prerelease.
 
 ```bash
-git tag -a v0.1.0-probe3 -m "Live Engine Soundboard v0.1.0-probe3"
+git tag -a v0.1.0-probe3 -m "Pulse Soundboard v0.1.0-probe3"
 git push origin v0.1.0-probe3
 ```
 

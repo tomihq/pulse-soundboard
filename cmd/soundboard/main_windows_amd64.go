@@ -59,7 +59,7 @@ func (o platformOptions) run(clip playback.Clip) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, worker.Close()) }()
-	fmt.Printf("Live Engine Soundboard probe (PID %d)\n", os.Getpid())
+	fmt.Printf("Pulse Soundboard probe (PID %d)\n", os.Getpid())
 	fmt.Println("Ctrl+Alt+F9 plays. Ctrl+Alt+F10 stops. Ctrl+C in this console quits.")
 	if o.diagnostics {
 		fmt.Println("Ctrl+Alt+F11 prints the diagnostic counters.")

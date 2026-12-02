@@ -101,7 +101,7 @@ func Run(ctx context.Context) error {
 
 	lib, lock, err := windows.OpenLibrary()
 	if err != nil {
-		pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16(err.Error()))), uintptr(unsafe.Pointer(u16("Live Engine Soundboard"))), mbOK|mbIconError)
+		pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16(err.Error()))), uintptr(unsafe.Pointer(u16("Pulse Soundboard"))), mbOK|mbIconError)
 		return err
 	}
 	defer lock.Close()
@@ -141,7 +141,7 @@ func Run(ctx context.Context) error {
 	hwnd, _, err := pCreateWindowExW.Call(
 		0,
 		uintptr(unsafe.Pointer(u16("LiveEngineMainWnd"))),
-		uintptr(unsafe.Pointer(u16("Live Engine Soundboard"))),
+		uintptr(unsafe.Pointer(u16("Pulse Soundboard"))),
 		wsOverlappedWindow|wsClipChildren,
 		100, 100, 880, 540,
 		0, 0, hInst, 0,
