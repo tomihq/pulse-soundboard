@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"fmt"
 	"syscall"
 	"unsafe"
 )
@@ -16,36 +17,42 @@ const (
 	wsTabStop          = 0x00010000
 	wsDisabled         = 0x08000000
 
-	bsPushButton = 0x00000000
-	bsOwnerDraw  = 0x0000000B
-	bsAutoCheck  = 0x00000003
-	cbsDropDownL = 0x0003
+	bsPushButton  = 0x00000000
+	bsOwnerDraw   = 0x0000000B
+	bsAutoCheck   = 0x00000003
+	cbsDropDownL  = 0x0003
+	cbsDropDown   = 0x0002
+	esAutoHScroll = 0x0080
+	tbsAutoTicks  = 0x0001
 
-	ssLeft      = 0x00000000
-	ssCenter    = 0x00000001
-	ssEndEllip  = 0x0000C000
-	ssNotify    = 0x00000100
+	ssLeft     = 0x00000000
+	ssCenter   = 0x00000001
+	ssEndEllip = 0x0000C000
+	ssNotify   = 0x00000100
 
-	wmCreate      = 0x0001
-	wmDestroy     = 0x0002
-	wmSize        = 0x0005
-	wmSetFocus    = 0x0007
-	wmPaint       = 0x000F
-	wmClose       = 0x0010
-	wmQuit        = 0x0012
-	wmEraseBkgnd  = 0x0014
-	wmSetFont     = 0x0030
-	wmGetDlgCode  = 0x0087
-	wmKeyDown     = 0x0100
-	wmSysKeyDown  = 0x0104
-	wmCommand     = 0x0111
-	wmVScroll     = 0x0115
-	wmCtlColorSt  = 0x0138
-	wmCtlColorBtn = 0x0135
-	wmMouseWheel  = 0x020A
-	wmDropFiles   = 0x0233
-	wmApp         = 0x8000
-	wmAppWake     = wmApp + 1
+	wmCreate       = 0x0001
+	wmDestroy      = 0x0002
+	wmSize         = 0x0005
+	wmHScroll      = 0x0114
+	wmSetFocus     = 0x0007
+	wmPaint        = 0x000F
+	wmClose        = 0x0010
+	wmQuit         = 0x0012
+	wmEraseBkgnd   = 0x0014
+	wmSetFont      = 0x0030
+	wmGetDlgCode   = 0x0087
+	wmKeyDown      = 0x0100
+	wmSysKeyDown   = 0x0104
+	wmCommand      = 0x0111
+	wmVScroll      = 0x0115
+	wmCtlColorSt   = 0x0138
+	wmCtlColorEdit = 0x0133
+	wmCtlColorBtn  = 0x0135
+	wmMouseWheel   = 0x020A
+	wmContextMenu  = 0x007B
+	wmDropFiles    = 0x0233
+	wmApp          = 0x8000
+	wmAppWake      = wmApp + 1
 
 	dlgcWantAllKeys = 0x0004
 	swShow          = 5
@@ -57,13 +64,22 @@ const (
 	sbPageDown      = 3
 	sifAll          = 0x0017
 
-	cbAddString    = 0x0143
-	cbSetCurSel    = 0x014E
-	cbGetCurSel    = 0x0147
-	cbnSelChange   = 1
-	bmGetCheck     = 0x00F0
-	bmSetCheck     = 0x00F1
-	bstChecked     = 1
+	cbAddString  = 0x0143
+	cbSetCurSel  = 0x014E
+	cbGetCurSel  = 0x0147
+	cbGetCount   = 0x0146
+	cbnSelChange = 1
+	enKillFocus  = 0x0200
+	enChange     = 0x0300
+	tbmGetPos    = 0x0400
+	tbmSetPos    = 0x0405
+	tbmSetRange  = 0x0406
+	bmGetCheck   = 0x00F0
+	bmSetCheck   = 0x00F1
+	bstChecked   = 1
+	tpmReturnCmd = 0x0100
+	mfString     = 0x0000
+	mfSeparator  = 0x0800
 
 	ofnAllowMultiSel = 0x00000200
 	ofnExplorer      = 0x00080000
@@ -89,6 +105,7 @@ var (
 	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
 	dwmapi   = syscall.NewLazyDLL("dwmapi.dll")
 	winmm    = syscall.NewLazyDLL("winmm.dll")
+	comctl32 = syscall.NewLazyDLL("comctl32.dll")
 
 	pGetModuleHandleW     = kernel32.NewProc("GetModuleHandleW")
 	pRtlMoveMemory        = kernel32.NewProc("RtlMoveMemory")
@@ -116,6 +133,11 @@ var (
 	pLoadCursorW          = user32.NewProc("LoadCursorW")
 	pLoadIconW            = user32.NewProc("LoadIconW")
 	pEnableWindow         = user32.NewProc("EnableWindow")
+	pGetCursorPos         = user32.NewProc("GetCursorPos")
+	pCreatePopupMenu      = user32.NewProc("CreatePopupMenu")
+	pAppendMenuW          = user32.NewProc("AppendMenuW")
+	pTrackPopupMenu       = user32.NewProc("TrackPopupMenu")
+	pDestroyMenu          = user32.NewProc("DestroyMenu")
 	pSetFocus             = user32.NewProc("SetFocus")
 	pSetScrollInfo        = user32.NewProc("SetScrollInfo")
 	pGetScrollInfo        = user32.NewProc("GetScrollInfo")
@@ -136,7 +158,13 @@ var (
 	pGetOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
 	pDwmSetWindowAttr     = dwmapi.NewProc("DwmSetWindowAttribute")
 	pMciSendStringW       = winmm.NewProc("mciSendStringW")
+	pInitCommonControlsEx = comctl32.NewProc("InitCommonControlsEx")
 )
+
+type initCommonControls struct {
+	size uint32
+	icc  uint32
+}
 
 type wndClassExW struct {
 	cbSize        uint32
@@ -158,11 +186,11 @@ type rect struct {
 }
 
 type paintStruct struct {
-	hdc        uintptr
-	fErase     int32
-	rcPaint    rect
-	fRestore   int32
-	fIncUpdate int32
+	hdc         uintptr
+	fErase      int32
+	rcPaint     rect
+	fRestore    int32
+	fIncUpdate  int32
 	rgbReserved [32]byte
 }
 
@@ -254,8 +282,12 @@ func openURL(url string) {
 	pShellExecuteW.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16(url))), 0, 0, swShow)
 }
 
-func mciSend(cmd string) {
-	pMciSendStringW.Call(uintptr(unsafe.Pointer(u16(cmd))), 0, 0, 0)
+func mciSend(cmd string) error {
+	result, _, _ := pMciSendStringW.Call(uintptr(unsafe.Pointer(u16(cmd))), 0, 0, 0)
+	if result != 0 {
+		return fmt.Errorf("MCI command failed with code %d", result)
+	}
+	return nil
 }
 
 func readDrawItem(lParam uintptr) *drawItemStruct {

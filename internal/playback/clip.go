@@ -28,6 +28,37 @@ func (c Clip) Frames() int {
 	return len(c.samples) / Channels
 }
 
+// Process returns a non-destructive playback copy with trim, gain, and edge fades applied.
+func (c Clip) Process(startMs, endMs, gain, fadeInMs, fadeOutMs int) (Clip, error) {
+	first := min(max(startMs, 0)*SampleRate/1000, c.Frames())
+	last := c.Frames()
+	if endMs > 0 {
+		last = min(endMs*SampleRate/1000, last)
+	}
+	if last <= first {
+		return Clip{}, errors.New("trim range contains no audio")
+	}
+	gain = min(max(gain, 0), 100)
+	frames := last - first
+	fadeIn := min(max(fadeInMs, 0)*SampleRate/1000, frames)
+	fadeOut := min(max(fadeOutMs, 0)*SampleRate/1000, frames)
+	samples := make([]float32, frames*Channels)
+	for frame := range frames {
+		envelope := float64(gain) / 100
+		if fadeIn > 0 && frame < fadeIn {
+			envelope *= float64(frame) / float64(fadeIn)
+		}
+		remaining := frames - 1 - frame
+		if fadeOut > 0 && remaining < fadeOut {
+			envelope *= float64(remaining) / float64(fadeOut)
+		}
+		for channel := range Channels {
+			samples[frame*Channels+channel] = float32(float64(c.samples[(first+frame)*Channels+channel]) * envelope)
+		}
+	}
+	return Clip{samples: samples}, nil
+}
+
 // Cursor creates an independent position in a clip.
 func (c Clip) Cursor() Cursor {
 	return Cursor{clip: c}

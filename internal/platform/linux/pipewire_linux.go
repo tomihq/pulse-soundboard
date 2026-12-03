@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
@@ -19,6 +21,9 @@ import (
 type Player struct {
 	executable string
 	wave       []byte
+	mu         sync.Mutex
+	current    *exec.Cmd
+	paused     bool
 }
 
 func NewPlayer(clip playback.Clip) (*Player, error) {
@@ -39,20 +44,93 @@ func (p *Player) Play(ctx context.Context) error {
 	}
 	cmd := exec.CommandContext(ctx, p.executable, "-")
 	cmd.Stdin = bytes.NewReader(p.wave)
-	return runPlayback(ctx, cmd)
+	return runPlayback(ctx, cmd, p)
+}
+
+func (p *Player) PlayClip(ctx context.Context, clip playback.Clip) error {
+	return p.PlayClipLoop(ctx, clip, false)
+}
+
+func (p *Player) PlayClipLoop(ctx context.Context, clip playback.Clip, loop bool) error {
+	for {
+		cmd := exec.CommandContext(ctx, p.executable, "-")
+		cmd.Stdin = bytes.NewReader(encodeWave(clip))
+		if err := runPlayback(ctx, cmd, p); err != nil {
+			return err
+		}
+		if !loop {
+			return nil
+		}
+	}
 }
 
 func (p *Player) PlayFile(ctx context.Context, path string, volume int) error {
-	gain := strconv.FormatFloat(float64(volume)/100, 'f', 2, 64)
-	cmd := exec.CommandContext(ctx, p.executable, "--volume="+gain, "--", path)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	return runPlayback(ctx, cmd)
+	return p.PlayFileLoop(ctx, path, volume, false)
 }
 
-func runPlayback(ctx context.Context, cmd *exec.Cmd) error {
+func (p *Player) PlayFileLoop(ctx context.Context, path string, volume int, loop bool) error {
+	gain := strconv.FormatFloat(float64(volume)/100, 'f', 2, 64)
+	for {
+		cmd := exec.CommandContext(ctx, p.executable, "--volume="+gain, "--", path)
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		if err := runPlayback(ctx, cmd, p); err != nil {
+			return err
+		}
+		if !loop {
+			return nil
+		}
+	}
+}
+
+func (p *Player) Pause() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.current == nil || p.current.Process == nil {
+		return errors.New("no sound is currently playing")
+	}
+	if p.paused {
+		return nil
+	}
+	if err := p.current.Process.Signal(syscall.SIGSTOP); err != nil {
+		return fmt.Errorf("pause PipeWire playback: %w", err)
+	}
+	p.paused = true
+	return nil
+}
+
+func (p *Player) Resume() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.current == nil || p.current.Process == nil {
+		return errors.New("no sound is currently playing")
+	}
+	if !p.paused {
+		return nil
+	}
+	if err := p.current.Process.Signal(syscall.SIGCONT); err != nil {
+		return fmt.Errorf("resume PipeWire playback: %w", err)
+	}
+	p.paused = false
+	return nil
+}
+
+func runPlayback(ctx context.Context, cmd *exec.Cmd, p *Player) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("PipeWire playback: %w", err)
+	}
+	p.mu.Lock()
+	p.current = cmd
+	p.paused = false
+	p.mu.Unlock()
+	err := cmd.Wait()
+	p.mu.Lock()
+	if p.current == cmd {
+		p.current = nil
+		p.paused = false
+	}
+	p.mu.Unlock()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

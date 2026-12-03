@@ -15,11 +15,31 @@ import (
 )
 
 type Sound struct {
-	ID     int    `json:"id"`
-	Name   string `json:"name"`
-	Ext    string `json:"extension"`
-	Key    string `json:"key,omitempty"`
-	Volume int    `json:"volume"`
+	ID           int    `json:"id"`
+	Name         string `json:"name"`
+	Ext          string `json:"extension"`
+	Key          string `json:"key,omitempty"`
+	Volume       int    `json:"volume"`
+	StartMs      int    `json:"start_ms,omitempty"`
+	EndMs        int    `json:"end_ms,omitempty"`
+	FadeInMs     int    `json:"fade_in_ms,omitempty"`
+	FadeOutMs    int    `json:"fade_out_ms,omitempty"`
+	Loop         bool   `json:"loop,omitempty"`
+	PlaybackMode string `json:"playback_mode,omitempty"`
+}
+
+func EffectiveVolume(master, clip int) int {
+	if master < 0 {
+		master = 0
+	} else if master > 100 {
+		master = 100
+	}
+	if clip < 0 {
+		clip = 0
+	} else if clip > 100 {
+		clip = 100
+	}
+	return (master * clip) / 100
 }
 
 type catalog struct {
@@ -300,6 +320,19 @@ func (s Sound) validate() error {
 	}
 	if s.Volume < 0 || s.Volume > 100 {
 		return errors.New("volume must be between 0 and 100")
+	}
+	if s.StartMs < 0 || s.EndMs < 0 || (s.EndMs > 0 && s.EndMs <= s.StartMs) {
+		return errors.New("el punto de fin debe ser mayor al de inicio")
+	}
+	if s.FadeInMs < 0 || s.FadeOutMs < 0 {
+		return errors.New("fade in/out no puede ser negativo")
+	}
+	if s.PlaybackMode != "" {
+		switch s.PlaybackMode {
+		case "overlap", "interrupt", "ignore", "queue":
+		default:
+			return errors.New("invalid per-sound playback behavior")
+		}
 	}
 	return nil
 }

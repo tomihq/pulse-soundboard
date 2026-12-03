@@ -12,6 +12,8 @@ import (
 
 type command struct {
 	play      bool
+	pause     bool
+	resume    bool
 	requested time.Time
 }
 
@@ -86,6 +88,14 @@ func (w *Worker) Play() (bool, error) {
 
 func (w *Worker) Stop() (bool, error) {
 	return w.send(command{})
+}
+
+func (w *Worker) Pause() (bool, error) {
+	return w.send(command{pause: true})
+}
+
+func (w *Worker) Resume() (bool, error) {
+	return w.send(command{resume: true})
 }
 
 func (w *Worker) send(cmd command) (bool, error) {
@@ -181,6 +191,12 @@ func (w *Worker) run(clip playback.Clip, ready chan<- struct{}) error {
 
 func (w *Worker) apply(p *player, cmd command) error {
 	wasRunning := p.running
+	if cmd.pause {
+		return p.pause()
+	}
+	if cmd.resume {
+		return p.resume()
+	}
 	if cmd.play {
 		if err := p.play(); err != nil {
 			return err

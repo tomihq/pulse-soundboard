@@ -20,9 +20,11 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"strconv"
+	"strings"
 	"sync"
 	"unsafe"
 
+	"github.com/tomihq/live-engine-soundboard/internal/audio"
 	"github.com/tomihq/live-engine-soundboard/internal/input"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/linux"
@@ -44,6 +46,7 @@ type board struct {
 	active    *playbackRun
 	workers   sync.WaitGroup
 	capturing bool
+	paused    bool
 	settings  library.Settings
 
 	inputMu      sync.Mutex
@@ -52,6 +55,13 @@ type board struct {
 	inputStatus  string
 	keyEvents    chan input.KeyEvent
 	backendErrs  chan string
+}
+
+func boolInt(value bool) C.int {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 type playbackRun struct {
@@ -151,7 +161,8 @@ func (b *board) showSounds() {
 func (b *board) addSlot(sound library.Sound) {
 	name := C.CString(sound.Name)
 	shortcut := C.CString(library.FormatKey(sound.Key))
-	C.board_add_slot(b.view, C.int64_t(sound.ID), name, shortcut)
+	C.board_add_slot(b.view, C.int64_t(sound.ID), name, shortcut, C.int(sound.Volume),
+		C.int(library.EffectiveVolume(b.settings.MasterVolume, sound.Volume)))
 	C.free(unsafe.Pointer(name))
 	C.free(unsafe.Pointer(shortcut))
 }
@@ -184,11 +195,16 @@ func (b *board) pushSettingsToView() {
 	cSort := C.CString(b.settings.SortMode)
 	cAssets := C.CString(b.library.SoundsDir())
 	cStatus := C.CString(st)
-	C.board_set_settings_state(b.view, enabled, cBackend, cSort, cAssets, cStatus)
+	cMode := C.CString(b.settings.PlaybackMode)
+	cStop := C.CString(library.FormatKey(b.settings.StopHotkey))
+	C.board_set_settings_state(b.view, enabled, cBackend, cSort, cAssets, cStatus,
+		C.int(b.settings.MasterVolume), cMode, cStop, boolInt(b.settings.Limiter), C.int(b.settings.MaxSounds))
 	C.free(unsafe.Pointer(cBackend))
 	C.free(unsafe.Pointer(cSort))
 	C.free(unsafe.Pointer(cAssets))
 	C.free(unsafe.Pointer(cStatus))
+	C.free(unsafe.Pointer(cMode))
+	C.free(unsafe.Pointer(cStop))
 }
 
 func (b *board) stopInput() {
@@ -251,7 +267,7 @@ func (b *board) syncBackendShortcuts() {
 		return
 	}
 	sounds := b.library.Sounds()
-	bindings := make([]input.ShortcutBinding, 0, len(sounds))
+	bindings := make([]input.ShortcutBinding, 0, len(sounds)+1)
 	for _, s := range sounds {
 		if s.Key != "" {
 			bindings = append(bindings, input.ShortcutBinding{
@@ -260,6 +276,11 @@ func (b *board) syncBackendShortcuts() {
 				Description: "Reproducir " + s.Name,
 			})
 		}
+	}
+	if b.settings.StopHotkey != "" {
+		bindings = append(bindings, input.ShortcutBinding{
+			ID: "stop-all", Shortcut: b.settings.StopHotkey, Description: "Detener todos los sonidos",
+		})
 	}
 	go func() {
 		_ = be.SyncShortcuts(bindings)
@@ -315,6 +336,9 @@ func (b *board) bind(id int, key string) (string, error) {
 	if key != "" && normalized == "" {
 		return "", errors.New("Tecla o combinación no soportada")
 	}
+	if normalized != "" && normalized == library.NormalizeKey(b.settings.StopHotkey) {
+		return "", errors.New("esa combinación ya está asignada a Detener todos los sonidos")
+	}
 	if other, taken := b.library.ByKey(normalized); taken && other.ID != id {
 		return "", fmt.Errorf("El atajo %s ya está asignado a %s", library.FormatKey(normalized), other.Name)
 	}
@@ -338,26 +362,80 @@ func (b *board) play(sound library.Sound) {
 		b.status("No se pudo abrir "+sound.Name, err)
 		return
 	}
+	volume := library.EffectiveVolume(b.settings.MasterVolume, sound.Volume)
+	startMs, endMs := sound.StartMs, sound.EndMs
+	fadeInMs, fadeOutMs := sound.FadeInMs, sound.FadeOutMs
+	loop := sound.Loop
+	isWAV := strings.EqualFold(sound.Ext, ".wav")
+	if !isWAV && (startMs > 0 || endMs > 0 || fadeInMs > 0 || fadeOutMs > 0) {
+		b.status("Recorte y fades en Linux requieren un WAV compatible", errors.New("exportá el clip como WAV para aplicar esos ajustes"))
+		return
+	}
 	b.stop()
+	b.paused = false
 	ctx, cancel := context.WithCancel(b.ctx)
 	run := &playbackRun{sound: sound, cancel: cancel, done: make(chan struct{})}
 	b.active = run
 	b.workers.Add(1)
 	go func() {
 		defer b.workers.Done()
-		run.err = b.player.PlayFile(ctx, path, sound.Volume)
-		close(run.done)
-		C.board_notify(b.view)
+		defer C.board_notify(b.view)
+		defer close(run.done)
+		if isWAV {
+			clip, err := audio.LoadWAV(path)
+			if err == nil {
+				clip, err = clip.Process(startMs, endMs, volume, fadeInMs, fadeOutMs)
+			}
+			if err == nil {
+				run.err = b.player.PlayClipLoop(ctx, clip, loop)
+				return
+			}
+			if startMs > 0 || endMs > 0 || fadeInMs > 0 || fadeOutMs > 0 {
+				run.err = err
+				return
+			}
+		}
+		run.err = b.player.PlayFileLoop(ctx, path, volume, loop)
 	}()
 	b.status("Reproduciendo: "+sound.Name, nil)
 }
 
 func (b *board) stop() {
+	if b.paused && b.player != nil {
+		if err := b.player.Resume(); err != nil {
+			b.status("No se pudo reanudar el audio antes de detenerlo", err)
+		}
+		b.paused = false
+	}
 	if b.active != nil {
 		b.active.cancel()
 		<-b.active.done
 		b.active = nil
 	}
+}
+
+func (b *board) togglePause() C.int {
+	if b.active == nil {
+		b.status("No hay ningún sonido para pausar", nil)
+		return -1
+	}
+	var err error
+	if b.paused {
+		err = b.player.Resume()
+	} else {
+		err = b.player.Pause()
+	}
+	if err != nil {
+		b.status("No se pudo cambiar el estado de reproducción", err)
+		return -1
+	}
+	b.paused = !b.paused
+	if b.paused {
+		b.status("Reproducción pausada", nil)
+	} else {
+		b.status("Reproducción reanudada", nil)
+	}
+	return boolInt(b.paused)
 }
 
 //export boardGoImport
@@ -387,28 +465,142 @@ func boardGoSetCapturing(handle C.uintptr_t, capturing C.int) {
 }
 
 //export boardGoSaveSettings
-func boardGoSaveSettings(handle C.uintptr_t, globalEnabled C.int, backendMode *C.char, sortMode *C.char) {
+func boardGoSaveSettings(handle C.uintptr_t, globalEnabled C.int, backendMode *C.char,
+	sortMode *C.char, masterVolume C.int, playbackMode *C.char, stopHotkey *C.char,
+	limiter C.int, maxSounds C.int) {
 	b := cgo.Handle(handle).Value().(*board)
+	previous := b.settings
 	prevGlobal := b.settings.GlobalHotkeys
 	prevBackend := b.settings.InputBackend
 	prevSort := b.settings.SortMode
+	prevStopHotkey := b.settings.StopHotkey
+	prevMaster := b.settings.MasterVolume
 
 	b.settings.GlobalHotkeys = globalEnabled != 0
 	b.settings.InputBackend = C.GoString(backendMode)
 	b.settings.SortMode = C.GoString(sortMode)
+	b.settings.MasterVolume = int(masterVolume)
+	b.settings.PlaybackMode = C.GoString(playbackMode)
+	b.settings.StopHotkey = library.NormalizeKey(C.GoString(stopHotkey))
+	b.settings.Limiter = limiter != 0
+	b.settings.MaxSounds = int(maxSounds)
+	if b.settings.StopHotkey != "" {
+		if sound, exists := b.library.ByKey(b.settings.StopHotkey); exists {
+			b.settings = previous
+			b.status("El atajo de detener ya está asignado a "+sound.Name, nil)
+			b.pushSettingsToView()
+			return
+		}
+	}
 	if err := b.library.SaveSettings(b.settings); err != nil {
+		b.settings = previous
 		b.status("No se pudieron guardar los ajustes", err)
+		b.pushSettingsToView()
 		return
 	}
 	if b.settings.SortMode != prevSort && b.settings.SortMode != "manual" {
 		_ = b.library.SortBy(b.settings.SortMode)
 		b.showSounds()
 	}
-	if b.settings.GlobalHotkeys != prevGlobal || b.settings.InputBackend != prevBackend {
+	if b.settings.MasterVolume != prevMaster {
+		b.showSounds()
+	}
+	if b.settings.GlobalHotkeys != prevGlobal || b.settings.InputBackend != prevBackend ||
+		b.settings.StopHotkey != prevStopHotkey {
 		b.restartInput()
 	} else {
 		b.pushSettingsToView()
 	}
+}
+
+//export boardGoGetSound
+func boardGoGetSound(handle C.uintptr_t, id C.int64_t, name **C.char, filename **C.char,
+	volume, start, end, fadeIn, fadeOut, loop *C.int, playbackMode **C.char) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	sound, ok := b.library.Find(int(id))
+	if !ok {
+		return C.CString("No se encontró el sonido")
+	}
+	*name = C.CString(sound.Name)
+	*filename = C.CString(sound.Name + sound.Ext)
+	*playbackMode = C.CString(sound.PlaybackMode)
+	*volume = C.int(sound.Volume)
+	*start = C.int(sound.StartMs)
+	*end = C.int(sound.EndMs)
+	*fadeIn = C.int(sound.FadeInMs)
+	*fadeOut = C.int(sound.FadeOutMs)
+	if sound.Loop {
+		*loop = 1
+	} else {
+		*loop = 0
+	}
+	return nil
+}
+
+//export boardGoSaveSound
+func boardGoSaveSound(handle C.uintptr_t, id C.int64_t, name *C.char, volume, start, end,
+	fadeIn, fadeOut, loop C.int, playbackMode *C.char) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	sound, ok := b.library.Find(int(id))
+	if !ok {
+		return C.CString("No se encontró el sonido")
+	}
+	sound.Name = C.GoString(name)
+	sound.Volume = int(volume)
+	sound.StartMs = int(start)
+	sound.EndMs = int(end)
+	sound.FadeInMs = int(fadeIn)
+	sound.FadeOutMs = int(fadeOut)
+	sound.Loop = loop != 0
+	sound.PlaybackMode = C.GoString(playbackMode)
+	if err := b.library.Update(sound); err != nil {
+		return C.CString(err.Error())
+	}
+	b.showSounds()
+	b.status("Cambios guardados: "+sound.Name, nil)
+	return nil
+}
+
+//export boardGoPreviewSound
+func boardGoPreviewSound(handle C.uintptr_t, id C.int64_t, name *C.char, volume, start, end,
+	fadeIn, fadeOut, loop C.int, playbackMode *C.char) {
+	b := cgo.Handle(handle).Value().(*board)
+	sound, ok := b.library.Find(int(id))
+	if !ok {
+		b.status("No se encontró el sonido para previsualizar", nil)
+		return
+	}
+	sound.Name = C.GoString(name)
+	sound.Volume = int(volume)
+	sound.StartMs = int(start)
+	sound.EndMs = int(end)
+	sound.FadeInMs = int(fadeIn)
+	sound.FadeOutMs = int(fadeOut)
+	sound.Loop = loop != 0
+	sound.PlaybackMode = C.GoString(playbackMode)
+	b.play(sound)
+}
+
+//export boardGoSetClipVolume
+func boardGoSetClipVolume(handle C.uintptr_t, id C.int64_t, volume C.int) {
+	b := cgo.Handle(handle).Value().(*board)
+	sound, ok := b.library.Find(int(id))
+	if !ok {
+		b.status("No se encontró el sonido", nil)
+		return
+	}
+	sound.Volume = int(volume)
+	if err := b.library.Update(sound); err != nil {
+		b.status("No se pudo guardar el volumen del clip", err)
+		return
+	}
+	b.showSounds()
+}
+
+//export boardGoTogglePause
+func boardGoTogglePause(handle C.uintptr_t) C.int {
+	b := cgo.Handle(handle).Value().(*board)
+	return b.togglePause()
 }
 
 //export boardGoAction
@@ -449,6 +641,37 @@ func boardGoAction(handle C.uintptr_t, action C.int, id C.int64_t) {
 		}
 	case C.BOARD_OPEN_ASSETS:
 		_ = exec.Command("xdg-open", b.library.SoundsDir()).Start()
+	case C.BOARD_OPEN_SOUND:
+		sound, ok := b.library.Find(int(id))
+		if ok {
+			_ = exec.Command("xdg-open", filepath.Dir(b.library.Path(sound))).Start()
+		}
+	case C.BOARD_DUPLICATE:
+		sound, ok := b.library.Find(int(id))
+		if !ok {
+			b.status("No se encontró el sonido para duplicar", nil)
+			return
+		}
+		duplicate, err := b.library.Add(b.library.Path(sound))
+		if err != nil {
+			b.status("No se pudo duplicar el sonido", err)
+			return
+		}
+		duplicate.Name += " copy"
+		duplicate.Volume = sound.Volume
+		duplicate.StartMs = sound.StartMs
+		duplicate.EndMs = sound.EndMs
+		duplicate.FadeInMs = sound.FadeInMs
+		duplicate.FadeOutMs = sound.FadeOutMs
+		duplicate.Loop = sound.Loop
+		duplicate.PlaybackMode = sound.PlaybackMode
+		if err := b.library.Update(duplicate); err != nil {
+			b.status("Se copió el audio, pero no se pudo guardar su configuración", err)
+			return
+		}
+		b.showSounds()
+		b.syncBackendShortcuts()
+		b.status("Sonido duplicado: "+duplicate.Name, nil)
 	}
 }
 
@@ -463,6 +686,11 @@ func boardGoKey(handle C.uintptr_t, key *C.char) C.int {
 		cLbl := C.CString(formatted + " (ventana)")
 		C.board_set_last_key(b.view, cLbl)
 		C.free(unsafe.Pointer(cLbl))
+	}
+	if library.NormalizeKey(k) == b.settings.StopHotkey {
+		b.stop()
+		b.status("Todos los sonidos detenidos", nil)
+		return 1
 	}
 	if sound, ok := b.library.ByKey(k); ok {
 		b.play(sound)
@@ -492,7 +720,10 @@ func boardGoWake(handle C.uintptr_t) {
 				C.free(unsafe.Pointer(cLbl))
 			}
 			if !b.capturing {
-				if sound, ok := b.library.ByKey(ev.Shortcut); ok {
+				if library.NormalizeKey(ev.Shortcut) == library.NormalizeKey(b.settings.StopHotkey) {
+					b.stop()
+					b.status("Todos los sonidos detenidos", nil)
+				} else if sound, ok := b.library.ByKey(ev.Shortcut); ok {
 					b.play(sound)
 				}
 			}
@@ -510,6 +741,7 @@ checkPlayback:
 	case <-run.done:
 		run.cancel()
 		b.active = nil
+		b.paused = false
 		if run.err != nil {
 			b.status("Falló la reproducción de "+run.sound.Name, run.err)
 		} else {

@@ -24,7 +24,7 @@ func TestLibraryPersistsEditsAndKeepsOriginalWhenRemoving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.Name, first.Key, first.Volume = "Nueva alerta", "j", 70
+	first.Name, first.Key, first.Volume, first.PlaybackMode = "Nueva alerta", "j", 70, "overlap"
 	if err := lib.Update(first); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +79,33 @@ func TestLibraryPersistsEditsAndKeepsOriginalWhenRemoving(t *testing.T) {
 	s := reopened.LoadSettings()
 	s.InputBackend = "portal"
 	s.SortMode = "name"
+	s.MasterVolume = 80
+	s.PlaybackMode = "queue"
+	s.StopHotkey = "Ctrl+Shift+Space"
+	s.Limiter = false
+	s.MaxSounds = 12
 	if err := reopened.SaveSettings(s); err != nil {
 		t.Fatalf("SaveSettings failed: %v", err)
 	}
-	if got := reopened.LoadSettings(); got.InputBackend != "portal" || got.SortMode != "name" {
+	if got := reopened.LoadSettings(); got.InputBackend != "portal" || got.SortMode != "name" ||
+		got.MasterVolume != 80 || got.PlaybackMode != "queue" || got.StopHotkey != "ctrl+shift+space" ||
+		got.Limiter || got.MaxSounds != 12 {
 		t.Fatalf("loaded settings mismatch: %+v", got)
+	}
+}
+
+func TestEffectiveVolumeCombinesMasterAndClip(t *testing.T) {
+	for _, test := range []struct {
+		master, clip, want int
+	}{
+		{80, 100, 80},
+		{80, 35, 28},
+		{80, 85, 68},
+		{-1, 100, 0},
+		{100, 101, 100},
+	} {
+		if got := EffectiveVolume(test.master, test.clip); got != test.want {
+			t.Errorf("EffectiveVolume(%d, %d) = %d, want %d", test.master, test.clip, got, test.want)
+		}
 	}
 }

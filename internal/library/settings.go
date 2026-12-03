@@ -11,6 +11,11 @@ type Settings struct {
 	GlobalHotkeys bool   `json:"global_hotkeys"`
 	InputBackend  string `json:"input_backend"`
 	SortMode      string `json:"sort_mode"`
+	MasterVolume  int    `json:"master_volume"`
+	PlaybackMode  string `json:"playback_mode"`
+	StopHotkey    string `json:"stop_hotkey,omitempty"`
+	Limiter       bool   `json:"limiter"`
+	MaxSounds     int    `json:"max_sounds"`
 }
 
 func DefaultSettings() Settings {
@@ -18,6 +23,11 @@ func DefaultSettings() Settings {
 		GlobalHotkeys: true,
 		InputBackend:  "auto",
 		SortMode:      "manual",
+		MasterVolume:  100,
+		PlaybackMode:  "interrupt",
+		StopHotkey:    "ctrl+shift+space",
+		Limiter:       true,
+		MaxSounds:     8,
 	}
 }
 
@@ -32,6 +42,22 @@ func (s Settings) normalized() Settings {
 	default:
 		s.SortMode = "manual"
 	}
+	switch s.PlaybackMode {
+	case "interrupt", "overlap", "ignore", "queue":
+	default:
+		s.PlaybackMode = "interrupt"
+	}
+	if s.MasterVolume < 0 {
+		s.MasterVolume = 0
+	} else if s.MasterVolume > 100 {
+		s.MasterVolume = 100
+	}
+	if s.MaxSounds < 1 {
+		s.MaxSounds = 1
+	} else if s.MaxSounds > 32 {
+		s.MaxSounds = 32
+	}
+	s.StopHotkey = NormalizeKey(s.StopHotkey)
 	return s
 }
 

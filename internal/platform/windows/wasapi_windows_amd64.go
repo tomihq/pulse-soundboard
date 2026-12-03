@@ -195,3 +195,7 @@ func (s *wasapiStream) stop() error {
 	}
 	return checkHRESULT("reset WASAPI stream", s.client.call(resetSlot))
 }
+
+func (s *wasapiStream) pause() error {
+	return checkHRESULT("pause WASAPI stream", s.client.call(stopSlot))
+}
