@@ -1,10 +1,45 @@
 package library
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestImportReportsSkippedFilesAndPersistsSuccessfulImports(t *testing.T) {
+	root := t.TempDir()
+	source := t.TempDir()
+	first := filepath.Join(source, "Zeta.WAV")
+	second := filepath.Join(source, "Alerta espacial 🚀.ogg")
+	for _, file := range []string{first, second} {
+		if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := lib.Import([]string{first, filepath.Join(source, "missing.mp3"), "", second}, "name")
+	if len(result.Sounds) != 2 || result.Skipped != 2 || !errors.Is(result.Err, os.ErrNotExist) {
+		t.Fatalf("unexpected import result: %+v", result)
+	}
+	reopened, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sounds := reopened.Sounds()
+	if len(sounds) != 2 || sounds[0] != result.Sounds[1] || sounds[1] != result.Sounds[0] {
+		t.Fatalf("unexpected saved library: %+v", sounds)
+	}
+	for _, sound := range sounds {
+		data, err := os.ReadFile(reopened.Path(sound))
+		if err != nil || string(data) != "fixture" {
+			t.Fatalf("imported copy of %q = %q, %v", sound.Name, data, err)
+		}
+	}
+}
 
 func TestLibraryPersistsEditsAndKeepsOriginalWhenRemoving(t *testing.T) {
 	root := t.TempDir()

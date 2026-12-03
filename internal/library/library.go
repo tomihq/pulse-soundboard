@@ -32,6 +32,13 @@ type Library struct {
 	data catalog
 }
 
+// ImportResult describes a batch that may have imported only some of its files.
+type ImportResult struct {
+	Sounds  []Sound
+	Skipped int
+	Err     error
+}
+
 // Open loads the catalog. The caller must hold the platform's exclusive library lock.
 func Open(dir string) (*Library, error) {
 	lib := &Library{dir: dir, data: catalog{NextID: 1, Sounds: []Sound{}}}
@@ -90,6 +97,32 @@ func (l *Library) ByKey(key string) (Sound, bool) {
 
 func (l *Library) Path(sound Sound) string {
 	return filepath.Join(l.dir, "sounds", strconv.Itoa(sound.ID)+sound.Ext)
+}
+
+// Import copies the selected files into the library and applies the board's sort mode.
+func (l *Library) Import(paths []string, sortMode string) ImportResult {
+	var result ImportResult
+	var failures []error
+	for _, path := range paths {
+		if path == "" {
+			failures = append(failures, errors.New("Solo se pueden importar archivos locales"))
+			continue
+		}
+		sound, err := l.Add(path)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", filepath.Base(path), err))
+			continue
+		}
+		result.Sounds = append(result.Sounds, sound)
+	}
+	result.Skipped = len(failures)
+	if len(result.Sounds) > 0 {
+		if err := l.SortBy(sortMode); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	result.Err = errors.Join(failures...)
+	return result
 }
 
 func (l *Library) Add(path string) (Sound, error) {

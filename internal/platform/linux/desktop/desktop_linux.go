@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"runtime/cgo"
 	"strconv"
@@ -266,42 +265,29 @@ func (b *board) syncBackendShortcuts() {
 	}()
 }
 
-func (b *board) importAudio(paths []*C.char) bool {
-	var imported int
-	var lastName string
-	var failures []error
-	for _, file := range paths {
-		if file == nil {
-			failures = append(failures, errors.New("Solo se pueden importar archivos locales"))
-			continue
-		}
-		path := C.GoString(file)
-		sound, err := b.library.Add(path)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", filepath.Base(path), err))
-			continue
-		}
-		b.addSlot(sound)
-		imported++
-		lastName = sound.Name
-	}
+func (b *board) importAudio(paths []string) bool {
+	result := b.library.Import(paths, b.settings.SortMode)
+	imported := len(result.Sounds)
 	if imported == 0 {
-		b.status("No se pudo importar audio", errors.Join(failures...))
+		b.status("No se pudo importar audio", result.Err)
 		return false
 	}
-	if b.settings.SortMode != "manual" {
-		_ = b.library.SortBy(b.settings.SortMode)
+	if b.settings.SortMode == "manual" {
+		for _, sound := range result.Sounds {
+			b.addSlot(sound)
+		}
+		C.board_show_slots(b.view, 1)
+	} else {
 		b.showSounds()
 	}
 	b.syncBackendShortcuts()
-	C.board_show_slots(b.view, 1)
 	C.board_scroll_to_last(b.view)
-	if len(failures) > 0 {
-		b.status(fmt.Sprintf("Importados %d, omitidos %d", imported, len(failures)), errors.Join(failures...))
+	if result.Skipped > 0 {
+		b.status(fmt.Sprintf("Importados %d, omitidos %d", imported, result.Skipped), result.Err)
 	} else if imported == 1 {
-		b.status("Importado: "+lastName, nil)
+		b.status("Importado: "+result.Sounds[0].Name, result.Err)
 	} else {
-		b.status(fmt.Sprintf("Importados %d audios", imported), nil)
+		b.status(fmt.Sprintf("Importados %d audios", imported), result.Err)
 	}
 	return true
 }
@@ -363,7 +349,11 @@ func (b *board) stop() {
 //export boardGoImport
 func boardGoImport(handle C.uintptr_t, paths **C.char, count C.size_t) C.int {
 	b := cgo.Handle(handle).Value().(*board)
-	if b.importAudio(unsafe.Slice(paths, int(count))) {
+	selected := make([]string, int(count))
+	for i, file := range unsafe.Slice(paths, int(count)) {
+		selected[i] = C.GoString(file)
+	}
+	if b.importAudio(selected) {
 		return 1
 	}
 	return 0

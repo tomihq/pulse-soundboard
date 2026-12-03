@@ -134,6 +134,7 @@ var (
 	pDragFinish           = shell32.NewProc("DragFinish")
 	pShellExecuteW        = shell32.NewProc("ShellExecuteW")
 	pGetOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
+	pCommDlgExtendedError = comdlg32.NewProc("CommDlgExtendedError")
 	pDwmSetWindowAttr     = dwmapi.NewProc("DwmSetWindowAttribute")
 	pMciSendStringW       = winmm.NewProc("mciSendStringW")
 )

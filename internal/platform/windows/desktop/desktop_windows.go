@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -562,82 +561,41 @@ func (b *board) drawButton(dis *drawItemStruct, inGrid bool) {
 }
 
 func (b *board) openImportDialog() {
-	buf := make([]uint16, 4096)
-	filter, _ := syscall.UTF16FromString("Audio (WAV, MP3, OGG)\x00*.wav;*.mp3;*.ogg\x00Todos\x00*.*\x00\x00")
-	ofn := openFileNameW{
-		lStructSize: uint32(unsafe.Sizeof(openFileNameW{})),
-		hwndOwner:   b.hwnd,
-		lpstrFilter: &filter[0],
-		lpstrFile:   &buf[0],
-		nMaxFile:    uint32(len(buf)),
-		lpstrTitle:  u16("Importar audio"),
-		flags:       ofnExplorer | ofnAllowMultiSel | ofnFileMustExist | ofnNoChangeDir,
-	}
-	ok, _, _ := pGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
-	if ok == 0 {
+	paths, err := selectAudioFiles(b.hwnd)
+	if err != nil {
+		b.setStatus("No se pudo abrir el selector de audio: " + err.Error())
 		return
 	}
-	var paths []string
-	var parts []string
-	start := 0
-	for i := 0; i < len(buf); i++ {
-		if buf[i] == 0 {
-			if i == start {
-				break
-			}
-			parts = append(parts, syscall.UTF16ToString(buf[start:i]))
-			start = i + 1
-		}
+	if len(paths) > 0 {
+		b.importPaths(paths)
 	}
-	if len(parts) == 1 {
-		paths = parts
-	} else if len(parts) > 1 {
-		dir := parts[0]
-		for _, f := range parts[1:] {
-			paths = append(paths, filepath.Join(dir, f))
-		}
-	}
-	b.importPaths(paths)
 }
 
 func (b *board) handleDrop(hDrop uintptr) {
-	defer pDragFinish.Call(hDrop)
-	count, _, _ := pDragQueryFileW.Call(hDrop, ^uintptr(0), 0, 0)
-	var paths []string
-	for i := uintptr(0); i < count; i++ {
-		buf := make([]uint16, 512)
-		n, _, _ := pDragQueryFileW.Call(hDrop, i, uintptr(unsafe.Pointer(&buf[0])), 512)
-		if n > 0 {
-			paths = append(paths, syscall.UTF16ToString(buf[:n]))
-		}
-	}
-	b.importPaths(paths)
+	b.importPaths(droppedFiles(hDrop))
 }
 
 func (b *board) importPaths(paths []string) {
-	var imported int
-	var lastName string
-	for _, p := range paths {
-		snd, err := b.library.Add(p)
-		if err != nil {
-			continue
-		}
-		imported++
-		lastName = snd.Name
+	result := b.library.Import(paths, b.settings.SortMode)
+	imported := len(result.Sounds)
+	if imported > 0 {
+		b.rebuildSlots()
 	}
-	if imported == 0 {
-		b.setStatus("No se pudo importar audio (usá WAV, MP3 u OGG)")
-		return
+	var message string
+	switch {
+	case imported == 0:
+		message = "No se pudo importar audio"
+	case result.Skipped > 0:
+		message = fmt.Sprintf("Importados %d, omitidos %d", imported, result.Skipped)
+	case imported == 1:
+		message = "Importado: " + result.Sounds[0].Name
+	default:
+		message = fmt.Sprintf("Importados %d audios", imported)
 	}
-	if b.settings.SortMode != "manual" {
-		_ = b.library.SortBy(b.settings.SortMode)
+	if result.Err != nil {
+		message += ": " + result.Err.Error()
 	}
-	b.rebuildSlots()
-	if imported == 1 {
-		b.setStatus("Importado: " + lastName)
-	} else {
-		b.setStatus(fmt.Sprintf("Importados %d audios", imported))
-	}
+	b.setStatus(message)
 }
 
 func (b *board) openCapture(snd library.Sound) {
