@@ -859,6 +859,10 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 	case wmCommand:
 		id := int(wParam & 0xFFFF)
 		code := int((wParam >> 16) & 0xFFFF)
+		if id >= idSetTabBase && id < idSetTabBase+5 {
+			b.showSettingsPage(id - idSetTabBase)
+			return 0
+		}
 		switch id {
 		case idBtnImport:
 			b.openImportDialog()
@@ -1449,19 +1453,34 @@ func (b *board) openSettings() {
 	)
 	b.setDlg = dlg
 	setDarkTitleBar(dlg)
+	b.setTabs = nil
+	b.settingPages = [5][]uintptr{}
+	tabLabels := []string{"General", "Playback", "Audio output", "Hotkeys", "Appearance"}
+	tabWidths := []int{74, 80, 100, 75, 92}
+	tabX := 20
+	for i, label := range tabLabels {
+		tab := b.mkCtrl("BUTTON", label, bsOwnerDraw|wsTabStop, uintptr(idSetTabBase+i), dlg, b.fontSm)
+		pMoveWindow.Call(tab, uintptr(tabX), 16, uintptr(tabWidths[i]), 30, 1)
+		b.setTabs = append(b.setTabs, tab)
+		tabX += tabWidths[i] + 4
+	}
 
 	b.setGlobal = b.mkCtrl("BUTTON", "Escuchar teclas con la ventana minimizada (Raw Input)", bsAutoCheck, idSetGlobal, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setGlobal, 20, 20, 420, 26, 1)
+	pMoveWindow.Call(b.setGlobal, 20, 70, 420, 26, 1)
+	b.addSettingsPage(3, b.setGlobal)
 	if b.settings.GlobalHotkeys {
 		pSendMessageW.Call(b.setGlobal, bmSetCheck, bstChecked, 0)
 	}
 
 	playTitle := b.mkCtrl("STATIC", "Playback behavior", ssLeft, 0, dlg, b.fontBold)
-	pMoveWindow.Call(playTitle, 20, 92, 250, 22, 1)
+	pMoveWindow.Call(playTitle, 20, 70, 250, 22, 1)
+	b.addSettingsPage(1, playTitle)
 	playDesc := b.mkCtrl("STATIC", "When a sound is triggered while another is playing", ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(playDesc, 20, 114, 300, 22, 1)
+	pMoveWindow.Call(playDesc, 20, 96, 300, 22, 1)
+	b.addSettingsPage(1, playDesc)
 	b.setPlayback = b.mkCtrl("COMBOBOX", "", cbsDropDownL|wsTabStop, idSetPlayback, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setPlayback, 320, 108, 170, 140, 1)
+	pMoveWindow.Call(b.setPlayback, 320, 90, 170, 140, 1)
+	b.addSettingsPage(1, b.setPlayback)
 	playModes := []string{"Overlap", "Interrupt", "Ignore", "Queue"}
 	playKeys := []string{"overlap", "interrupt", "ignore", "queue"}
 	for i, mode := range playModes {
@@ -1472,35 +1491,45 @@ func (b *board) openSettings() {
 	}
 
 	stopTitle := b.mkCtrl("STATIC", "Stop all sounds hotkey (leave empty to disable):", ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(stopTitle, 20, 148, 300, 22, 1)
+	pMoveWindow.Call(stopTitle, 20, 108, 300, 22, 1)
+	b.addSettingsPage(3, stopTitle)
 	b.setStopKey = b.mkCtrl("EDIT", library.FormatKey(b.settings.StopHotkey), esAutoHScroll|wsTabStop, idSetStopKey, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setStopKey, 320, 144, 170, 26, 1)
+	pMoveWindow.Call(b.setStopKey, 320, 104, 170, 26, 1)
+	b.addSettingsPage(3, b.setStopKey)
 	output := b.mkCtrl("STATIC", "Output device: Default system device", ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(output, 20, 178, 470, 22, 1)
+	pMoveWindow.Call(output, 20, 82, 470, 22, 1)
+	b.addSettingsPage(2, output)
 
 	b.setLimiter = b.mkCtrl("BUTTON", "Limiter · prevent clipping when sounds overlap", bsAutoCheck|wsTabStop, idSetLimiter, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setLimiter, 20, 204, 470, 24, 1)
+	pMoveWindow.Call(b.setLimiter, 20, 132, 470, 24, 1)
+	b.addSettingsPage(1, b.setLimiter)
 	if b.settings.Limiter {
 		pSendMessageW.Call(b.setLimiter, bmSetCheck, bstChecked, 0)
 	}
 	maxTitle := b.mkCtrl("STATIC", "Max simultaneous sounds", ssLeft, 0, dlg, b.fontBold)
-	pMoveWindow.Call(maxTitle, 20, 236, 220, 22, 1)
+	pMoveWindow.Call(maxTitle, 20, 170, 220, 22, 1)
+	b.addSettingsPage(1, maxTitle)
 	b.setMaxSounds = b.makeTrackbar(dlg, idSetMaxSounds, 250, 234, 210, 28, 32, b.settings.MaxSounds)
 	pSendMessageW.Call(b.setMaxSounds, tbmSetRange, 1, uintptr(1|(32<<16)))
+	pMoveWindow.Call(b.setMaxSounds, 250, 168, 210, 28, 1)
 	b.setMaxValue = b.mkCtrl("STATIC", fmt.Sprintf("%d", b.settings.MaxSounds), ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(b.setMaxValue, 470, 238, 30, 20, 1)
+	pMoveWindow.Call(b.setMaxValue, 470, 172, 30, 20, 1)
+	b.addSettingsPage(1, b.setMaxSounds, b.setMaxValue)
 
 	diagTxt := "Última tecla detectada: " + b.lastKey
 	if b.lastKey == "" {
 		diagTxt = "Última tecla detectada: —"
 	}
 	b.setDiagLbl = b.mkCtrl("STATIC", diagTxt, ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(b.setDiagLbl, 20, 56, 470, 22, 1)
+	pMoveWindow.Call(b.setDiagLbl, 20, 138, 470, 22, 1)
+	b.addSettingsPage(3, b.setDiagLbl)
 
 	sortTitle := b.mkCtrl("STATIC", "Orden de los sonidos:", ssLeft, 0, dlg, b.fontBold)
-	pMoveWindow.Call(sortTitle, 20, 278, 180, 24, 1)
+	pMoveWindow.Call(sortTitle, 20, 70, 180, 24, 1)
+	b.addSettingsPage(0, sortTitle)
 	b.setSort = b.mkCtrl("COMBOBOX", "", cbsDropDownL, idSetSort, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setSort, 210, 274, 280, 140, 1)
+	pMoveWindow.Call(b.setSort, 210, 66, 280, 140, 1)
+	b.addSettingsPage(0, b.setSort)
 	modes := []string{"Manual", "Nombre (A-Z)", "Más recientes", "Más antiguos"}
 	keys := []string{"manual", "name", "recent", "oldest"}
 	for i, m := range modes {
@@ -1511,19 +1540,35 @@ func (b *board) openSettings() {
 	}
 
 	asTitle := b.mkCtrl("STATIC", "Carpeta de audios (copia interna):", ssLeft, 0, dlg, b.fontBold)
-	pMoveWindow.Call(asTitle, 20, 322, 420, 22, 1)
+	pMoveWindow.Call(asTitle, 20, 124, 420, 22, 1)
+	b.addSettingsPage(0, asTitle)
 	asPath := b.mkCtrl("STATIC", b.library.SoundsDir(), ssLeft|ssEndEllip, 0, dlg, b.fontSm)
-	pMoveWindow.Call(asPath, 20, 348, 300, 22, 1)
+	pMoveWindow.Call(asPath, 20, 150, 300, 22, 1)
+	b.addSettingsPage(0, asPath)
 	asBtn := b.mkCtrl("BUTTON", "Abrir carpeta", bsOwnerDraw, idSetAssets, dlg, b.fontNorm)
-	pMoveWindow.Call(asBtn, 340, 342, 150, 30, 1)
+	pMoveWindow.Call(asBtn, 340, 144, 150, 30, 1)
+	b.addSettingsPage(0, asBtn)
 
 	verLbl := b.mkCtrl("STATIC", "Versión instalada: v"+version.Version, ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(verLbl, 20, 398, 260, 22, 1)
+	pMoveWindow.Call(verLbl, 20, 208, 260, 22, 1)
+	b.addSettingsPage(0, verLbl)
 	ghBtn := b.mkCtrl("STATIC", "GitHub (@tomihq)", ssLeft|ssNotify, idSetGitHub, dlg, b.fontSm)
-	pMoveWindow.Call(ghBtn, 330, 398, 160, 22, 1)
+	pMoveWindow.Call(ghBtn, 330, 208, 160, 22, 1)
+	b.addSettingsPage(0, ghBtn)
+
+	themeTitle := b.mkCtrl("STATIC", "Theme", ssLeft, 0, dlg, b.fontBold)
+	pMoveWindow.Call(themeTitle, 20, 70, 200, 22, 1)
+	b.addSettingsPage(4, themeTitle)
+	theme := b.mkCtrl("COMBOBOX", "", cbsDropDownL, 0, dlg, b.fontNorm)
+	pSendMessageW.Call(theme, cbAddString, 0, uintptr(unsafe.Pointer(u16("Dark"))))
+	pSendMessageW.Call(theme, cbSetCurSel, 0, 0)
+	pEnableWindow.Call(theme, 0)
+	pMoveWindow.Call(theme, 20, 98, 200, 120, 1)
+	b.addSettingsPage(4, theme)
 
 	clsBtn := b.mkCtrl("BUTTON", "Cerrar", bsOwnerDraw, idSetClose, dlg, b.fontNorm)
 	pMoveWindow.Call(clsBtn, 394, 438, 96, 32, 1)
+	b.showSettingsPage(0)
 }
 
 func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uintptr {
@@ -1629,6 +1674,8 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		b.setLimiter = 0
 		b.setMaxSounds = 0
 		b.setMaxValue = 0
+		b.setTabs = nil
+		b.settingPages = [5][]uintptr{}
 		return 0
 	}
 	r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(uMsg), wParam, lParam)
