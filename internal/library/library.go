@@ -16,11 +16,12 @@ import (
 )
 
 type Sound struct {
-	ID     int    `json:"id"`
-	Name   string `json:"name"`
-	Ext    string `json:"extension"`
-	Key    string `json:"key,omitempty"`
-	Volume int    `json:"volume"`
+	ID      int    `json:"id"`
+	AssetID int    `json:"asset_id,omitempty"`
+	Name    string `json:"name"`
+	Ext     string `json:"extension"`
+	Key     string `json:"key,omitempty"`
+	Volume  int    `json:"volume"`
 }
 
 type catalog struct {
@@ -97,7 +98,7 @@ func (l *Library) ByKey(key string) (Sound, bool) {
 }
 
 func (l *Library) Path(sound Sound) string {
-	return filepath.Join(l.dir, "sounds", strconv.Itoa(sound.ID)+sound.Ext)
+	return filepath.Join(l.SoundsDir(), strconv.Itoa(sound.assetID())+sound.Ext)
 }
 
 // AssetPath checks that a sound's imported copy is available for playback.
@@ -167,14 +168,37 @@ func (l *Library) Add(path string) (Sound, error) {
 		return Sound{}, err
 	}
 
+	if err := l.appendSound(sound); err != nil {
+		return Sound{}, errors.Join(err, os.Remove(l.Path(sound)))
+	}
+	return sound, nil
+}
+
+// Duplicate creates a new sound that uses the same imported file.
+func (l *Library) Duplicate(id int) (Sound, error) {
+	sound, found := l.Find(id)
+	if !found {
+		return Sound{}, fmt.Errorf("sound %d not found", id)
+	}
+	if _, err := l.AssetPath(sound); err != nil {
+		return Sound{}, err
+	}
+	sound.AssetID = sound.assetID()
+	sound.ID = l.data.NextID
+	sound.Key = ""
+	sound.Name += " (copia)"
+	if err := l.appendSound(sound); err != nil {
+		return Sound{}, err
+	}
+	return sound, nil
+}
+
+func (l *Library) appendSound(sound Sound) error {
 	next := l.data
 	next.NextID++
 	next.Sounds = append(slices.Clone(next.Sounds), sound)
 	next.SortMode.sort(next.Sounds)
-	if err := l.save(next); err != nil {
-		return Sound{}, errors.Join(err, os.Remove(l.Path(sound)))
-	}
-	return sound, nil
+	return l.save(next)
 }
 
 func (l *Library) Update(sound Sound) error {
@@ -221,8 +245,12 @@ func (l *Library) update(sound Sound) (Sound, error) {
 	sound.Key = key
 	next := l.data
 	index := slices.IndexFunc(next.Sounds, func(s Sound) bool { return s.ID == sound.ID })
-	if index < 0 || next.Sounds[index].Ext != sound.Ext {
+	if index < 0 {
 		return Sound{}, fmt.Errorf("sound %d not found", sound.ID)
+	}
+	current := next.Sounds[index]
+	if current.Ext != sound.Ext || current.AssetID != sound.AssetID {
+		return Sound{}, fmt.Errorf("cannot change the imported file of sound %d", sound.ID)
 	}
 	next.Sounds = slices.Clone(next.Sounds)
 	next.Sounds[index] = sound
@@ -297,6 +325,10 @@ func (l *Library) Remove(id int) error {
 	if err := l.save(next); err != nil {
 		return err
 	}
+	assetID := old.assetID()
+	if slices.ContainsFunc(next.Sounds, func(sound Sound) bool { return sound.assetID() == assetID }) {
+		return nil
+	}
 	if err := os.Remove(l.Path(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("sound removed from library, but could not delete its copy: %w", err)
 	}
@@ -326,6 +358,7 @@ func (c catalog) validate() error {
 		return errors.New("invalid next sound ID")
 	}
 	ids := make(map[int]bool)
+	assets := make(map[int]string)
 	keys := make(map[string]Sound)
 	for _, sound := range c.Sounds {
 		if err := sound.validate(); err != nil {
@@ -335,6 +368,11 @@ func (c catalog) validate() error {
 			return fmt.Errorf("invalid or duplicate sound ID %d", sound.ID)
 		}
 		ids[sound.ID] = true
+		assetID := sound.assetID()
+		if ext, found := assets[assetID]; found && ext != sound.Ext {
+			return fmt.Errorf("conflicting extensions for audio asset %d", assetID)
+		}
+		assets[assetID] = sound.Ext
 		if sound.Key != "" {
 			if other, exists := keys[sound.Key]; exists {
 				return &ShortcutConflict{Key: sound.Key, AssignedTo: other, other: sound}
@@ -359,9 +397,20 @@ var audioExtensions = []string{".wav", ".mp3", ".ogg"}
 
 func AudioExtensions() []string { return slices.Clone(audioExtensions) }
 
+// Older catalogs name the audio file after the sound itself.
+func (s Sound) assetID() int {
+	if s.AssetID == 0 {
+		return s.ID
+	}
+	return s.AssetID
+}
+
 func (s Sound) validate() error {
 	if s.ID < 1 || strings.TrimSpace(s.Name) == "" || strings.ContainsFunc(s.Name, unicode.IsControl) {
 		return errors.New("provide a sound name without control characters")
+	}
+	if s.AssetID < 0 || s.AssetID > s.ID {
+		return fmt.Errorf("invalid audio asset ID %d for sound %d", s.AssetID, s.ID)
 	}
 	if !slices.Contains(audioExtensions, s.Ext) {
 		return fmt.Errorf("unsupported audio extension %q", s.Ext)

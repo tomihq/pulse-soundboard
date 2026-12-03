@@ -154,3 +154,53 @@ func TestGainIsReadAtEachTrigger(t *testing.T) {
 		t.Fatalf("next run did not receive mute gain: %v", gains)
 	}
 }
+
+func TestDuplicatedSoundUsesItsOwnVolumeAndKeepsPlayingWhenSiblingIsRemoved(t *testing.T) {
+	lib, err := library.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "clip.wav")
+	if err := os.WriteFile(source, []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sound, err := lib.Add(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate, err := lib.Duplicate(sound.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.SetClipVolume(duplicate.ID, 35); err != nil {
+		t.Fatal(err)
+	}
+
+	sharedPath := lib.Path(sound)
+	var gain float64
+	stops := 0
+	playback := NewPlayback(context.Background(), lib, func(_ context.Context, path string, level float64, _ func(error)) (Output, error) {
+		if path != sharedPath {
+			t.Fatalf("duplicate opened %q, want %q", path, sharedPath)
+		}
+		gain = level
+		return Output{Stop: func() { stops++ }}, nil
+	}, func() {})
+	defer playback.Stop()
+
+	if _, err := playback.PlayID(duplicate.ID); err != nil || gain != 0.35 {
+		t.Fatalf("play duplicate: gain %v, err %v", gain, err)
+	}
+	if err := playback.Remove(sound.ID); err != nil {
+		t.Fatal(err)
+	}
+	if stops != 0 || playback.ActiveID() != duplicate.ID {
+		t.Fatalf("removing the original changed active playback: stops %d, active %d", stops, playback.ActiveID())
+	}
+	if err := playback.Remove(duplicate.ID); err != nil {
+		t.Fatal(err)
+	}
+	if stops != 1 || playback.ActiveID() != 0 {
+		t.Fatalf("removing the active duplicate: stops %d, active %d", stops, playback.ActiveID())
+	}
+}

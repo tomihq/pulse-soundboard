@@ -449,6 +449,15 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 			C.free(unsafe.Pointer(name))
 			C.free(unsafe.Pointer(info))
 		}
+	case boardview.DuplicateClip:
+		sound, err := b.library.Duplicate(int(id))
+		if err == nil {
+			b.showSounds()
+			if b.library.SortMode() == library.SortManual {
+				C.board_scroll_to_last(b.view)
+			}
+		}
+		b.status(boardview.DuplicateMessage(sound, err), err)
 	case boardview.MoveClipEarlier, boardview.MoveClipLater:
 		if err := b.library.Move(int(id), action.Direction()); err != nil {
 			b.status("No se pudo mover el sonido", err)
@@ -457,13 +466,14 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 		b.showSounds()
 		b.pushSettingsToView()
 	case boardview.RemoveClip:
-		if err := b.playback.Remove(int(id)); err != nil {
-			b.status("No se pudo eliminar", err)
-			return
-		}
+		err := b.playback.Remove(int(id))
 		b.showSounds()
 		b.syncBackendShortcuts()
-		b.status("Sonido eliminado", nil)
+		if err != nil {
+			b.status("No se pudo eliminar", err)
+		} else {
+			b.status("Sonido eliminado", nil)
+		}
 	}
 }
 

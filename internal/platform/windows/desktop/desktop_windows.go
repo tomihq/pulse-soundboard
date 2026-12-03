@@ -638,13 +638,26 @@ func (b *board) openClipMenu(index int) {
 		b.openEdit(slot.sound)
 	case boardview.BindClip:
 		b.openCapture(slot.sound)
+	case boardview.DuplicateClip:
+		sound, err := b.library.Duplicate(slot.sound.ID)
+		if err == nil {
+			b.rebuildSlots()
+			for i, item := range b.slots {
+				if item.sound.ID == sound.ID {
+					b.revealSlot(i)
+					break
+				}
+			}
+		}
+		b.setStatus(boardview.Message(boardview.DuplicateMessage(sound, err), err))
 	case boardview.MoveClipEarlier, boardview.MoveClipLater:
 		b.moveSound(slot.sound.ID, action.Direction())
 	case boardview.RemoveClip:
-		if err := b.playback.Remove(slot.sound.ID); err != nil {
+		err := b.playback.Remove(slot.sound.ID)
+		b.rebuildSlots()
+		if err != nil {
 			b.setStatus(boardview.Message("No se pudo eliminar", err))
 		} else {
-			b.rebuildSlots()
 			b.setStatus("Sonido eliminado")
 		}
 	}

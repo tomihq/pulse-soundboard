@@ -12,6 +12,7 @@ type ClipAction int
 const (
 	EditClip ClipAction = iota + 1
 	BindClip
+	DuplicateClip
 	MoveClipEarlier
 	MoveClipLater
 	RemoveClip
@@ -27,10 +28,18 @@ func ClipMenu(index, count int) []MenuItem {
 	return []MenuItem{
 		{EditClip, "Editar sonido…", true},
 		{BindClip, "Asignar atajo…", true},
+		{DuplicateClip, "Duplicar", true},
 		{MoveClipEarlier, "Mover antes", index > 0},
 		{MoveClipLater, "Mover después", index+1 < count},
 		{RemoveClip, "Eliminar sonido", true},
 	}
+}
+
+func DuplicateMessage(sound library.Sound, err error) string {
+	if err != nil {
+		return "No se pudo duplicar el sonido"
+	}
+	return "Duplicado: " + sound.Name
 }
 
 func (a ClipAction) Direction() int {

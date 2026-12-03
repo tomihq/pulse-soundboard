@@ -40,7 +40,7 @@ func TestClipMenuAtEachPosition(t *testing.T) {
 		{2, 3, true, false},
 	} {
 		expected := map[ClipAction]bool{
-			EditClip: true, BindClip: true, RemoveClip: true,
+			EditClip: true, BindClip: true, DuplicateClip: true, RemoveClip: true,
 			MoveClipEarlier: position.earlier, MoveClipLater: position.later,
 		}
 		for _, item := range ClipMenu(position.index, position.count) {

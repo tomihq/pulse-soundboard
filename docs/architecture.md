@@ -19,8 +19,9 @@ Platform integrations handle OS-specific operations such as file pickers, global
 | Pause, resume, stop all | Pause and resume change the displayed phase after the output accepts the command. Stop and natural completion return the board to idle. Pause and stop are disabled while idle. |
 | Edit sound | The name and clip volume are a draft. Save validates and persists them together. Cancel discards the draft. |
 | Assign or remove shortcut | The library validates and stores the assignment. A conflict leaves the capture dialog open with the name of the sound holding the shortcut. |
+| Duplicate | The library creates a separate button with the same imported audio and initial clip settings. The new button starts without a shortcut. |
 | Move earlier or later | The library persists the new order and switches to manual. The menu enables moves within the bounds of the board. |
-| Remove sound | Playback stops if that sound is active. The library removes the catalog entry and its imported copy. |
+| Remove sound | Playback stops if that button is active. The library removes its entry and deletes the imported file when the last button using it is removed. |
 | Volume | The sliders display the master, clip and effective levels. Releasing a slider saves the adjustment. Reset restores every level to 100% in one catalog update. |
 | Settings | Settings displays the current playback policy and applies changes to ordering and input preferences. |
 
@@ -32,7 +33,7 @@ Playback combines the saved master and clip percentages into a linear gain at ea
 - `internal/board` owns playback state and decides when to replace or stop a sound. It accepts an audio output from the caller. `internal/boardview` provides shared display text and sort options for the desktop interfaces.
 - `internal/audio` loads local WAV files into the shared clip model. The common CLI handles WAV selection and the built-in tone.
 - `internal/platform/windows` owns the WASAPI stream, event waits, drain and device lifecycle. `internal/hotkeys` owns Win32 shortcut registration and message delivery.
-- `internal/library` owns sound IDs, metadata, copied imports, shortcut conflicts, and sort mode. It saves the board order and sort mode together in the catalog, and reads the legacy preference from settings for older catalogs. `internal/input` owns input backend preferences. The Linux adapter holds an exclusive file lock while the CLI has the library open.
+- `internal/library` owns sound IDs, metadata, copied imports, shortcut conflicts, and sort mode. It saves the board order and sort mode together in the catalog, and reads the legacy preference from settings for older catalogs. `internal/input` owns input backend preferences. Each platform adapter holds an exclusive lock while the app has the library open.
 - `internal/platform/linux` starts `pw-play` on demand. It sends the startup PCM as a WAVE stream or passes an imported file for local decoding. The Linux CLI translates terminal commands and displays results. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
 - `internal/platform/linux/desktop` uses GTK 3 on one locked OS thread. Its window shows saved slots, handles local shortcut keys and receives playback completion through a Linux event FD. Closing the window cancels playback, waits for the player and any completion notification, removes the GTK event source, closes the FD, destroys the window and releases the library lock.
 
