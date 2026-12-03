@@ -17,11 +17,14 @@ Platform integrations handle OS-specific operations such as file pickers, global
 | Import audio or drop files | The library owns the imported copies and publishes the updated catalog. Canceling the picker leaves the catalog as it was. |
 | Sound tile or assigned shortcut | Starts the selected sound and replaces the current run. The board projects the active sound to both interfaces. |
 | Pause, resume, stop all | Pause and resume change the displayed phase after the output accepts the command. Stop and natural completion return the board to idle. Pause and stop are disabled while idle. |
-| Edit sound | The text field holds a draft. Save validates and persists the name. Cancel discards the draft. |
+| Edit sound | The name and clip volume are a draft. Save validates and persists them together. Cancel discards the draft. |
 | Assign or remove shortcut | The library validates and stores the assignment. A conflict leaves the capture dialog open with the name of the sound holding the shortcut. |
 | Move earlier or later | The library persists the new order and switches to manual. The menu enables moves within the bounds of the board. |
 | Remove sound | Playback stops if that sound is active. The library removes the catalog entry and its imported copy. |
-| Volume and settings | Volume displays the stored clip levels. Settings displays the current playback policy and applies changes to ordering and input preferences. |
+| Volume | The sliders display the master, clip and effective levels. Releasing a slider saves the adjustment. Reset restores every level to 100% in one catalog update. |
+| Settings | Settings displays the current playback policy and applies changes to ordering and input preferences. |
+
+Playback combines the saved master and clip percentages into a linear gain at each trigger. Platform outputs receive this gain. The catalog defaults to a master of 100% for older libraries and preserves an explicit 0%.
 
 ## Platform boundaries
 

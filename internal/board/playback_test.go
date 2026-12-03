@@ -34,7 +34,7 @@ func TestPlaybackReplacesRunsAndStopsRemovedSound(t *testing.T) {
 
 	var completed []func(error)
 	var stopped []string
-	output := func(_ context.Context, path string, _ int, done func(error)) (Output, error) {
+	output := func(_ context.Context, path string, _ float64, done func(error)) (Output, error) {
 		completed = append(completed, done)
 		return Output{Stop: func() { stopped = append(stopped, path) }}, nil
 	}
@@ -106,5 +106,51 @@ func TestPauseResumeAndStopTransitions(t *testing.T) {
 	completion(nil)
 	if _, _, finished := player.Finished(); !stopped || finished || player.State() != (PlaybackState{}) {
 		t.Fatalf("stopping a paused run = stopped %v, finished %v, state %+v", stopped, finished, player.State())
+	}
+}
+
+func TestGainIsReadAtEachTrigger(t *testing.T) {
+	lib, err := library.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "clip.wav")
+	if err := os.WriteFile(source, []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sound, err := lib.Add(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.AssignShortcut(sound.ID, "F9"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.SetMasterVolume(80); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.SetClipVolume(sound.ID, 35); err != nil {
+		t.Fatal(err)
+	}
+	var gains []float64
+	output := func(_ context.Context, _ string, gain float64, _ func(error)) (Output, error) {
+		gains = append(gains, gain)
+		return Output{Stop: func() {}}, nil
+	}
+	player := NewPlayback(context.Background(), lib, output, func() {})
+	defer player.Stop()
+	if _, err := player.PlayID(sound.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.SetMasterVolume(0); err != nil {
+		t.Fatal(err)
+	}
+	if len(gains) != 1 || gains[0] != 0.28 || player.ActiveID() != sound.ID {
+		t.Fatalf("editing the master changed the active run: gains = %v, active = %d", gains, player.ActiveID())
+	}
+	if _, found, err := player.PlayShortcut("F9"); !found || err != nil {
+		t.Fatalf("play by shortcut: found = %v, err = %v", found, err)
+	}
+	if len(gains) != 2 || gains[1] != 0 {
+		t.Fatalf("next run did not receive mute gain: %v", gains)
 	}
 }

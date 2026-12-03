@@ -97,12 +97,15 @@ type board struct {
 	settingsPages [3][]uintptr
 	settingsPage  int
 
-	editDlg   uintptr
-	editName  uintptr
-	editError uintptr
-	editID    int
-	volumeDlg uintptr
-	closing   bool
+	editDlg       uintptr
+	editName      uintptr
+	editError     uintptr
+	editID        int
+	editVolume    uintptr
+	editEffective uintptr
+	volumeDlg     uintptr
+	mixer         mixerWidgets
+	closing       bool
 }
 
 func Run(ctx context.Context) error {

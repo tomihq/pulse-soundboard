@@ -90,9 +90,10 @@ type wasapiStream struct {
 	render *comObject
 	event  syscall.Handle
 	frames uint32
+	gain   float32
 }
 
-func openDefaultStream(event syscall.Handle) (*wasapiStream, error) {
+func openDefaultStream(event syscall.Handle, gain float32) (*wasapiStream, error) {
 	var enumerator *comObject
 	result, _, _ := coCreateInstance.Call(
 		uintptr(unsafe.Pointer(&mmDeviceEnumerator)), 0, clsctxInprocServer,
@@ -117,7 +118,7 @@ func openDefaultStream(event syscall.Handle) (*wasapiStream, error) {
 	if err := checkHRESULT("activate WASAPI audio client", result); err != nil {
 		return nil, err
 	}
-	stream := &wasapiStream{client: client, event: event}
+	stream := &wasapiStream{client: client, event: event, gain: gain}
 	if err := stream.initialize(); err != nil {
 		client.release()
 		return nil, err
@@ -177,7 +178,7 @@ func (s *wasapiStream) write(samples []float32) error {
 	if err := checkHRESULT("acquire WASAPI render buffer", result); err != nil {
 		return err
 	}
-	copy(unsafe.Slice(buffer, len(samples)), samples)
+	playback.CopyWithGain(unsafe.Slice(buffer, len(samples)), samples, s.gain)
 	result, _, _ = syscall.SyscallN(s.render.vtable[releaseBufferSlot], uintptr(unsafe.Pointer(s.render)), frames, 0)
 	return checkHRESULT("submit WASAPI render buffer", result)
 }

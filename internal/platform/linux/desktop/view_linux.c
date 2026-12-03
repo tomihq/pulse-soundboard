@@ -370,12 +370,45 @@ static void click_pause(GtkButton *button, gpointer data) {
     boardGoAction(view->handle, BOARD_PAUSE, 0);
 }
 
+static int volume_level(GtkWidget *scale) {
+    return (int)gtk_range_get_value(GTK_RANGE(scale));
+}
+
+static char *format_volume(GtkScale *scale, gdouble value, gpointer data) {
+    (void)scale; (void)data;
+    return g_strdup_printf("%.0f%%", value);
+}
+
+static GtkWidget *volume_slider(int level, int limit, const char *label) {
+    GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, limit, 1);
+    gtk_scale_set_digits(GTK_SCALE(scale), 0);
+    gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+    gtk_range_set_value(GTK_RANGE(scale), level);
+    atk_object_set_name(gtk_widget_get_accessible(scale), label);
+    g_signal_connect(scale, "format-value", G_CALLBACK(format_volume), NULL);
+    return scale;
+}
+
+static void read_effective_volume(GtkWidget *label, int master, int clip) {
+    char *text = boardGoEffectiveVolume(master, clip);
+    gtk_label_set_text(GTK_LABEL(label), text);
+    free(text);
+}
+
+static void edit_volume_changed(GtkRange *range, gpointer data) {
+    GtkWidget *dialog = data;
+    GtkWidget *label = g_object_get_data(G_OBJECT(dialog), "edit-effective-volume");
+    int master = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(dialog), "master-volume"));
+    read_effective_volume(label, master, volume_level(GTK_WIDGET(range)));
+}
+
 static void edit_response(GtkDialog *dialog, gint response, gpointer data) {
     BoardView *view = data;
     if (response == GTK_RESPONSE_ACCEPT) {
         int64_t id = (intptr_t)g_object_get_data(G_OBJECT(dialog), "sound-id");
         GtkEntry *entry = g_object_get_data(G_OBJECT(dialog), "sound-name");
-        char *error = boardGoRename(view->handle, id, (char *)gtk_entry_get_text(entry));
+        GtkWidget *volume = g_object_get_data(G_OBJECT(dialog), "sound-volume");
+        char *error = boardGoEditSound(view->handle, id, (char *)gtk_entry_get_text(entry), volume_level(volume));
         if (error != NULL) {
             GtkWidget *feedback = g_object_get_data(G_OBJECT(dialog), "edit-feedback");
             gtk_label_set_text(GTK_LABEL(feedback), error);
@@ -386,7 +419,7 @@ static void edit_response(GtkDialog *dialog, gint response, gpointer data) {
     gtk_widget_destroy(GTK_WIDGET(dialog));
 }
 
-void board_open_edit(BoardView *view, int64_t id, const char *name, const char *details) {
+void board_open_edit(BoardView *view, int64_t id, const char *name, const char *details, int level, int master, int limit) {
     GtkWidget *dialog = gtk_dialog_new_with_buttons("Editar sonido", GTK_WINDOW(view->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Cancelar", GTK_RESPONSE_CANCEL,
         "Guardar cambios", GTK_RESPONSE_ACCEPT, NULL);
@@ -409,6 +442,14 @@ void board_open_edit(BoardView *view, int64_t id, const char *name, const char *
     GtkWidget *metadata = gtk_label_new(details);
     gtk_label_set_xalign(GTK_LABEL(metadata), 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(metadata), "muted");
+    GtkWidget *volume_title = gtk_label_new_with_mnemonic("_Volumen del clip");
+    gtk_label_set_xalign(GTK_LABEL(volume_title), 0);
+    GtkWidget *volume = volume_slider(level, limit, "Volumen del clip");
+    gtk_label_set_mnemonic_widget(GTK_LABEL(volume_title), volume);
+    GtkWidget *effective = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(effective), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(effective), "muted");
+    read_effective_volume(effective, master, level);
     GtkWidget *error = gtk_label_new(NULL);
     gtk_label_set_xalign(GTK_LABEL(error), 0);
     gtk_label_set_line_wrap(GTK_LABEL(error), TRUE);
@@ -416,9 +457,16 @@ void board_open_edit(BoardView *view, int64_t id, const char *name, const char *
     gtk_box_pack_start(GTK_BOX(content), label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), entry, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), metadata, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), volume_title, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), volume, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), effective, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), error, FALSE, FALSE, 0);
     g_object_set_data(G_OBJECT(dialog), "sound-id", (gpointer)(intptr_t)id);
     g_object_set_data(G_OBJECT(dialog), "sound-name", entry);
+    g_object_set_data(G_OBJECT(dialog), "sound-volume", volume);
+    g_object_set_data(G_OBJECT(dialog), "master-volume", GINT_TO_POINTER(master));
+    g_object_set_data(G_OBJECT(dialog), "edit-effective-volume", effective);
+    g_signal_connect(volume, "value-changed", G_CALLBACK(edit_volume_changed), dialog);
     g_object_set_data(G_OBJECT(dialog), "edit-feedback", error);
     g_signal_connect(dialog, "response", G_CALLBACK(edit_response), view);
     g_signal_connect(dialog, "destroy", G_CALLBACK(bind_destroyed), view);
@@ -427,51 +475,186 @@ void board_open_edit(BoardView *view, int64_t id, const char *name, const char *
     gtk_widget_grab_focus(entry);
 }
 
+typedef struct {
+    BoardView *view;
+    GtkWidget *master;
+    GtkWidget *list;
+    GtkWidget *feedback;
+    int limit;
+    gboolean updating;
+} VolumePanel;
+
+static void refresh_volume_row(VolumePanel *panel, GtkWidget *scale) {
+    GtkWidget *label = g_object_get_data(G_OBJECT(scale), "effective-volume");
+    read_effective_volume(label, volume_level(panel->master), volume_level(scale));
+}
+
+static void refresh_volume_rows(VolumePanel *panel) {
+    GList *rows = gtk_container_get_children(GTK_CONTAINER(panel->list));
+    for (GList *row = rows; row; row = row->next) {
+        GtkWidget *scale = g_object_get_data(G_OBJECT(row->data), "volume-scale");
+        refresh_volume_row(panel, scale);
+    }
+    g_list_free(rows);
+}
+
+static void save_volume_level(VolumePanel *panel, GtkWidget *scale) {
+    int level = volume_level(scale);
+    int saved = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(scale), "saved-volume"));
+    if (level == saved) return;
+    int64_t id = (intptr_t)g_object_get_data(G_OBJECT(scale), "sound-id");
+    char *error = boardGoSetVolume(panel->view->handle, id, level);
+    gtk_label_set_text(GTK_LABEL(panel->feedback), error ? error : "");
+    if (error) {
+        panel->updating = TRUE;
+        gtk_range_set_value(GTK_RANGE(scale), saved);
+        panel->updating = FALSE;
+        if (scale == panel->master) refresh_volume_rows(panel);
+        else refresh_volume_row(panel, scale);
+        free(error);
+        return;
+    }
+    g_object_set_data(G_OBJECT(scale), "saved-volume", GINT_TO_POINTER(level));
+}
+
+static void volume_changed(GtkRange *range, gpointer data) {
+    VolumePanel *panel = data;
+    if (panel->updating) return;
+    GtkWidget *scale = GTK_WIDGET(range);
+    if (scale == panel->master) refresh_volume_rows(panel);
+    else refresh_volume_row(panel, scale);
+    if (!g_object_get_data(G_OBJECT(scale), "dragging-volume")) {
+        save_volume_level(panel, scale);
+    }
+}
+
+static gboolean volume_drag_start(GtkWidget *scale, GdkEventButton *event, gpointer data) {
+    (void)data;
+    if (event->button == GDK_BUTTON_PRIMARY) {
+        g_object_set_data(G_OBJECT(scale), "dragging-volume", GINT_TO_POINTER(TRUE));
+    }
+    return FALSE;
+}
+
+static gboolean volume_drag_end(GtkWidget *scale, GdkEventButton *event, gpointer data) {
+    if (event->button == GDK_BUTTON_PRIMARY) {
+        g_object_set_data(G_OBJECT(scale), "dragging-volume", NULL);
+        save_volume_level(data, scale);
+    }
+    return FALSE;
+}
+
+static void connect_mixer_scale(VolumePanel *panel, GtkWidget *scale, int64_t id, int level) {
+    g_object_set_data(G_OBJECT(scale), "sound-id", (gpointer)(intptr_t)id);
+    g_object_set_data(G_OBJECT(scale), "saved-volume", GINT_TO_POINTER(level));
+    g_signal_connect(scale, "value-changed", G_CALLBACK(volume_changed), panel);
+    g_signal_connect(scale, "button-press-event", G_CALLBACK(volume_drag_start), panel);
+    g_signal_connect(scale, "button-release-event", G_CALLBACK(volume_drag_end), panel);
+}
+
+static void reset_volume(GtkButton *button, gpointer data) {
+    (void)button;
+    VolumePanel *panel = data;
+    char *error = boardGoResetVolumes(panel->view->handle);
+    gtk_label_set_text(GTK_LABEL(panel->feedback), error ? error : "");
+    if (error) {
+        free(error);
+        return;
+    }
+    panel->updating = TRUE;
+    gtk_range_set_value(GTK_RANGE(panel->master), panel->limit);
+    g_object_set_data(G_OBJECT(panel->master), "saved-volume", GINT_TO_POINTER(panel->limit));
+    GList *rows = gtk_container_get_children(GTK_CONTAINER(panel->list));
+    for (GList *row = rows; row; row = row->next) {
+        GtkWidget *scale = g_object_get_data(G_OBJECT(row->data), "volume-scale");
+        gtk_range_set_value(GTK_RANGE(scale), panel->limit);
+        g_object_set_data(G_OBJECT(scale), "saved-volume", GINT_TO_POINTER(panel->limit));
+        refresh_volume_row(panel, scale);
+    }
+    g_list_free(rows);
+    panel->updating = FALSE;
+}
+
 static void open_volume(GtkButton *button, gpointer data) {
     (void)button;
     BoardView *view = data;
     GtkWidget *dialog = gtk_dialog_new_with_buttons("Volumen", GTK_WINDOW(view->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Cerrar", GTK_RESPONSE_CLOSE, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(dialog), 490, 370);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 540, 500);
     gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "settings-dialog");
     GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     gtk_container_set_border_width(GTK_CONTAINER(content), 20);
-    gtk_box_set_spacing(GTK_BOX(content), 12);
+    gtk_box_set_spacing(GTK_BOX(content), 10);
+    VolumePanel *panel = g_new0(VolumePanel, 1);
+    panel->view = view;
+    panel->limit = boardGoVolumeLimit();
+    g_object_set_data_full(G_OBJECT(dialog), "volume-panel", panel, g_free);
+
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    GtkWidget *master_title = gtk_label_new_with_mnemonic("Volumen _maestro");
+    gtk_style_context_add_class(gtk_widget_get_style_context(master_title), "section-title");
+    gtk_box_pack_start(GTK_BOX(header), master_title, FALSE, FALSE, 0);
+    GtkWidget *reset = gtk_button_new_with_label("Restablecer todo al 100 %");
+    gtk_box_pack_end(GTK_BOX(header), reset, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), header, FALSE, FALSE, 0);
+    int master = boardGoMasterVolume(view->handle);
+    panel->master = volume_slider(master, panel->limit, "Volumen maestro");
+    g_object_set_data(G_OBJECT(dialog), "master-scale", panel->master);
+    gtk_label_set_mnemonic_widget(GTK_LABEL(master_title), panel->master);
+    gtk_box_pack_start(GTK_BOX(content), panel->master, FALSE, FALSE, 0);
+
     GtkWidget *title = gtk_label_new("Volumen por sonido");
     gtk_label_set_xalign(GTK_LABEL(title), 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(title), "section-title");
     gtk_box_pack_start(GTK_BOX(content), title, FALSE, FALSE, 0);
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    GtkWidget *list = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
+    panel->list = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(panel->list), GTK_SELECTION_NONE);
     GtkWidget *empty = gtk_label_new("Todavía no hay sonidos.");
     gtk_widget_show(empty);
-    gtk_list_box_set_placeholder(GTK_LIST_BOX(list), empty);
-    boardGoVolumeRows(view->handle, list);
-    gtk_container_add(GTK_CONTAINER(scroll), list);
+    gtk_list_box_set_placeholder(GTK_LIST_BOX(panel->list), empty);
+    boardGoVolumeRows(view->handle, dialog);
+    gtk_container_add(GTK_CONTAINER(scroll), panel->list);
     gtk_box_pack_start(GTK_BOX(content), scroll, TRUE, TRUE, 0);
+
+    panel->feedback = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(panel->feedback), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(panel->feedback), TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(panel->feedback), "error");
+    gtk_box_pack_start(GTK_BOX(content), panel->feedback, FALSE, FALSE, 0);
+    connect_mixer_scale(panel, panel->master, 0, master);
+    g_signal_connect(reset, "clicked", G_CALLBACK(reset_volume), panel);
     g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
     gtk_widget_show_all(dialog);
 }
 
-void board_add_volume_row(GtkWidget *list, const char *name, const char *level, double fraction) {
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_style_context_add_class(gtk_widget_get_style_context(row), "volume-row");
+void board_add_volume_row(GtkWidget *dialog, int64_t id, const char *name, int level) {
+    VolumePanel *panel = g_object_get_data(G_OBJECT(dialog), "volume-panel");
+    GtkWidget *row = gtk_list_box_row_new();
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_style_context_add_class(gtk_widget_get_style_context(box), "volume-row");
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     char *safe_name = g_utf8_make_valid(name, -1);
     GtkWidget *title = gtk_label_new(safe_name);
-    g_free(safe_name);
     gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
     gtk_label_set_xalign(GTK_LABEL(title), 0);
-    GtkWidget *value = gtk_label_new(level);
+    char *scale_name = g_strdup_printf("Volumen de %s", safe_name);
+    GtkWidget *scale = volume_slider(level, panel->limit, scale_name);
+    g_free(scale_name);
+    g_free(safe_name);
+    GtkWidget *effective = gtk_label_new(NULL);
+    gtk_style_context_add_class(gtk_widget_get_style_context(effective), "muted");
+    g_object_set_data(G_OBJECT(scale), "effective-volume", effective);
+    g_object_set_data(G_OBJECT(row), "volume-scale", scale);
     gtk_box_pack_start(GTK_BOX(header), title, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(header), value, FALSE, FALSE, 0);
-    GtkWidget *meter = gtk_progress_bar_new();
-    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(meter), fraction);
-    gtk_box_pack_start(GTK_BOX(row), header, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), meter, FALSE, FALSE, 0);
-    gtk_list_box_insert(GTK_LIST_BOX(list), row, -1);
+    gtk_box_pack_end(GTK_BOX(header), effective, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), header, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), scale, FALSE, FALSE, 0);
+    gtk_container_add(GTK_CONTAINER(row), box);
+    gtk_list_box_insert(GTK_LIST_BOX(panel->list), row, -1);
+    refresh_volume_row(panel, scale);
+    connect_mixer_scale(panel, scale, id, level);
 }
 
 static void settings_changed(GtkWidget *widget, gpointer data) {

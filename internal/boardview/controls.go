@@ -1,7 +1,6 @@
 package boardview
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/tomihq/live-engine-soundboard/internal/board"
@@ -68,10 +67,6 @@ func Transport(state board.PlaybackState) PlaybackControls {
 	return controls
 }
 
-func VolumeLabel(sound library.Sound) string {
-	return fmt.Sprintf("%d%%", sound.Volume)
-}
-
 func PauseMessage(state board.PlaybackState, err error) string {
 	if err != nil {
 		return "No se pudo cambiar la pausa"
@@ -83,7 +78,7 @@ func PauseMessage(state board.PlaybackState, err error) string {
 }
 
 func EditorDetails(sound library.Sound) string {
-	return fmt.Sprintf("%s  ·  Volumen del clip %s", strings.ToUpper(strings.TrimPrefix(sound.Ext, ".")), VolumeLabel(sound))
+	return strings.ToUpper(strings.TrimPrefix(sound.Ext, "."))
 }
 
 const PlaybackPolicy = "Interrumpir el sonido anterior"

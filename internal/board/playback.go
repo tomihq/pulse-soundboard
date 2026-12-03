@@ -15,7 +15,7 @@ type Output struct {
 	SetPaused func(bool) error
 }
 
-type StartFile func(context.Context, string, int, func(error)) (Output, error)
+type StartFile func(context.Context, string, float64, func(error)) (Output, error)
 
 type PlaybackState struct {
 	ActiveID int
@@ -86,8 +86,9 @@ func (p *Playback) Play(sound library.Sound) error {
 	if err != nil {
 		return err
 	}
+	gain := library.EffectiveGain(p.library.MasterVolume(), sound.Volume)
 	return p.Start(sound, func(done func(error)) (Output, error) {
-		return p.output(p.ctx, path, sound.Volume, done)
+		return p.output(p.ctx, path, gain, done)
 	})
 }
 

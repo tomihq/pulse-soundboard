@@ -80,7 +80,11 @@ func (b *board) openEdit(sound library.Sound) {
 	if b.editDlg != 0 || b.volumeDlg != 0 {
 		return
 	}
-	hwnd := b.panel("Editar sonido", 488, 260)
+	if !initializeVolumeControls() {
+		b.setStatus("No se pudo iniciar el control de volumen")
+		return
+	}
+	hwnd := b.panel("Editar sonido", 488, 350)
 	if hwnd == 0 {
 		b.setStatus("No se pudo abrir el editor")
 		return
@@ -92,45 +96,25 @@ func (b *board) openEdit(sound library.Sound) {
 	moveControl(b.editName, 20, 49, 425, 30)
 	details := b.mkCtrl("STATIC", boardview.EditorDetails(sound), ssLeft, 0, hwnd, b.fontSm)
 	moveControl(details, 20, 88, 425, 23)
+	volumeTitle := b.mkCtrl("STATIC", "Volumen del clip", ssLeft, 0, hwnd, b.fontBold)
+	moveControl(volumeTitle, 20, 113, 260, 22)
+	b.editVolume = b.volumeTrackbar(hwnd, sound.Volume, 20, 137, 348)
+	if b.editVolume == 0 {
+		pDestroyWindow.Call(hwnd)
+		b.setStatus("No se pudo crear el control de volumen")
+		return
+	}
+	b.editEffective = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontNorm)
+	moveControl(b.editEffective, 20, 175, 425, 22)
+	b.showEditVolume()
 	b.editError = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontSm)
-	moveControl(b.editError, 20, 118, 425, 38)
+	moveControl(b.editError, 20, 203, 425, 38)
 	cancel := b.mkCtrl("BUTTON", "Cancelar", bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
 	save := b.mkCtrl("BUTTON", "Guardar cambios", bsOwnerDraw|wsTabStop, idPanelSave, hwnd, b.fontBold)
-	moveControl(cancel, 207, 164, 91, 34)
-	moveControl(save, 309, 164, 136, 34)
+	moveControl(cancel, 207, 256, 91, 34)
+	moveControl(save, 309, 256, 136, 34)
 	b.showPanel(hwnd, b.editName)
 	pSendMessageW.Call(b.editName, 0x00B1, 0, ^uintptr(0)) // EM_SETSEL
-}
-
-func (b *board) openVolume() {
-	if b.volumeDlg != 0 || b.editDlg != 0 {
-		return
-	}
-	hwnd := b.panel("Volumen", 490, 405)
-	if hwnd == 0 {
-		b.setStatus("No se pudo abrir el panel de volumen")
-		return
-	}
-	b.volumeDlg = hwnd
-	title := b.mkCtrl("STATIC", "Volumen por sonido", ssLeft, 0, hwnd, b.fontBold)
-	moveControl(title, 20, 20, 425, 25)
-	const listStyle = wsTabStop | wsVScroll | 0x0100 | 0x00800000 // LBS_NOINTEGRALHEIGHT, WS_BORDER
-	list := b.mkCtrl("LISTBOX", "", listStyle, 0, hwnd, b.fontNorm)
-	moveControl(list, 20, 52, 425, 243)
-	sounds := b.library.Sounds()
-	if len(sounds) == 0 {
-		addVolumeLine(list, "Todavía no hay sonidos.")
-	}
-	for _, sound := range sounds {
-		addVolumeLine(list, sound.Name+"    ·    "+boardview.VolumeLabel(sound))
-	}
-	closeButton := b.mkCtrl("BUTTON", "Cerrar", bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
-	moveControl(closeButton, 352, 310, 93, 34)
-	b.showPanel(hwnd, closeButton)
-}
-
-func addVolumeLine(list uintptr, line string) {
-	pSendMessageW.Call(list, 0x0180, 0, uintptr(unsafe.Pointer(u16(line)))) // LB_ADDSTRING
 }
 
 func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
@@ -138,7 +122,7 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 	case wmCtlColorSt, wmCtlColorEdit, wmCtlColorListBox:
 		pSetBkMode.Call(wParam, 1)
 		color := rgb(0xF3, 0xF3, 0xF6)
-		if lParam == b.editError {
+		if lParam == b.editError || lParam == b.mixer.feedback {
 			color = rgb(0xFF, 0xAC, 0xAC)
 		}
 		pSetTextColor.Call(wParam, color)
@@ -150,7 +134,17 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 	case 0x002B: // WM_DRAWITEM
 		b.drawButton(readDrawItem(lParam), false)
 		return 1
+	case wmHScroll:
+		if hwnd == b.editDlg && lParam == b.editVolume {
+			b.showEditVolume()
+		} else if hwnd == b.volumeDlg {
+			b.mixerSliderChanged(lParam, wParam&0xFFFF)
+		}
+		return 0
 	case wmCommand:
+		if hwnd == b.volumeDlg && b.mixerCommand(wParam) {
+			return 0
+		}
 		switch wParam & 0xFFFF {
 		case idPanelCancel, 2: // IDCANCEL from the keyboard
 			pDestroyWindow.Call(hwnd)
@@ -168,11 +162,13 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 	case wmDestroy:
 		if hwnd == b.editDlg {
 			b.editDlg, b.editName, b.editError = 0, 0, 0
+			b.editVolume, b.editEffective = 0, 0
 			b.capturing = false
 			b.restorePanelOwner()
 			b.editID = 0
 		} else if hwnd == b.volumeDlg {
 			b.volumeDlg = 0
+			b.mixer = mixerWidgets{}
 			b.restorePanelOwner()
 		}
 		return 0
@@ -181,8 +177,15 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 	return result
 }
 
+func (b *board) showEditVolume() {
+	level := trackbarLevel(b.editVolume)
+	message := boardview.VolumeLabel(level) + "  ·  " +
+		boardview.EffectiveVolumeLabel(b.library.MasterVolume(), level)
+	pSetWindowTextW.Call(b.editEffective, uintptr(unsafe.Pointer(u16(message))))
+}
+
 func (b *board) saveEdit(hwnd uintptr) {
-	sound, err := b.library.Rename(b.editID, windowText(b.editName))
+	sound, err := b.library.EditSound(b.editID, windowText(b.editName), trackbarLevel(b.editVolume))
 	if err != nil {
 		pSetWindowTextW.Call(b.editError, uintptr(unsafe.Pointer(u16(boardview.Message("No se pudo guardar", err)))))
 		return

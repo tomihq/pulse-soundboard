@@ -445,7 +445,7 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 		} else {
 			name := C.CString(sound.Name)
 			info := C.CString(boardview.EditorDetails(sound))
-			C.board_open_edit(b.view, id, name, info)
+			C.board_open_edit(b.view, id, name, info, C.int(sound.Volume), C.int(b.library.MasterVolume()), C.int(library.MaxVolume))
 			C.free(unsafe.Pointer(name))
 			C.free(unsafe.Pointer(info))
 		}
@@ -467,10 +467,10 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 	}
 }
 
-//export boardGoRename
-func boardGoRename(handle C.uintptr_t, id C.int64_t, name *C.char) *C.char {
+//export boardGoEditSound
+func boardGoEditSound(handle C.uintptr_t, id C.int64_t, name *C.char, level C.int) *C.char {
 	b := cgo.Handle(handle).Value().(*board)
-	sound, err := b.library.Rename(int(id), C.GoString(name))
+	sound, err := b.library.EditSound(int(id), C.GoString(name), int(level))
 	if err != nil {
 		return C.CString(boardview.Message("No se pudo guardar", err))
 	}
@@ -483,15 +483,52 @@ func boardGoRename(handle C.uintptr_t, id C.int64_t, name *C.char) *C.char {
 //export boardGoPlaybackPolicy
 func boardGoPlaybackPolicy() *C.char { return C.CString(boardview.PlaybackPolicy) }
 
+//export boardGoVolumeLimit
+func boardGoVolumeLimit() C.int { return C.int(library.MaxVolume) }
+
+//export boardGoMasterVolume
+func boardGoMasterVolume(handle C.uintptr_t) C.int {
+	b := cgo.Handle(handle).Value().(*board)
+	return C.int(b.library.MasterVolume())
+}
+
 //export boardGoVolumeRows
-func boardGoVolumeRows(handle C.uintptr_t, list *C.GtkWidget) {
+func boardGoVolumeRows(handle C.uintptr_t, dialog *C.GtkWidget) {
 	b := cgo.Handle(handle).Value().(*board)
 	for _, sound := range b.library.Sounds() {
-		name, level := C.CString(sound.Name), C.CString(boardview.VolumeLabel(sound))
-		C.board_add_volume_row(list, name, level, C.double(float64(sound.Volume)/100))
+		name := C.CString(sound.Name)
+		C.board_add_volume_row(dialog, C.int64_t(sound.ID), name, C.int(sound.Volume))
 		C.free(unsafe.Pointer(name))
-		C.free(unsafe.Pointer(level))
 	}
+}
+
+//export boardGoEffectiveVolume
+func boardGoEffectiveVolume(master, clip C.int) *C.char {
+	return C.CString(boardview.EffectiveVolumeLabel(int(master), int(clip)))
+}
+
+//export boardGoSetVolume
+func boardGoSetVolume(handle C.uintptr_t, id C.int64_t, level C.int) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	var err error
+	if id == 0 {
+		err = b.library.SetMasterVolume(int(level))
+	} else {
+		err = b.library.SetClipVolume(int(id), int(level))
+	}
+	if err != nil {
+		return C.CString(boardview.Message("No se pudo guardar el volumen", err))
+	}
+	return nil
+}
+
+//export boardGoResetVolumes
+func boardGoResetVolumes(handle C.uintptr_t) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	if err := b.library.ResetVolumes(); err != nil {
+		return C.CString(boardview.Message("No se pudo restablecer el volumen", err))
+	}
+	return nil
 }
 
 //export boardGoKey

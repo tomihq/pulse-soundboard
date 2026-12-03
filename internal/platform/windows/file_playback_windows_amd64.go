@@ -16,10 +16,10 @@ import (
 var sendMCIString = syscall.NewLazyDLL("winmm.dll").NewProc("mciSendStringW")
 
 // StartFile plays compatible WAV files through WASAPI and falls back to MCI.
-func StartFile(_ context.Context, path string, _ int, done func(error)) (board.Output, error) {
+func StartFile(_ context.Context, path string, gain float64, done func(error)) (board.Output, error) {
 	if strings.EqualFold(filepath.Ext(path), ".wav") {
 		if clip, err := audio.LoadWAV(path); err == nil {
-			worker, err := startWorker(clip, false, done, func() { done(nil) })
+			worker, err := startWorker(clip, float32(gain), false, done, func() { done(nil) })
 			if err == nil {
 				accepted, err := worker.Play()
 				if accepted && err == nil {
@@ -33,7 +33,7 @@ func StartFile(_ context.Context, path string, _ int, done func(error)) (board.O
 			}
 		}
 	}
-	if err := mci(fmt.Sprintf(`open "%s" alias pulse_sound`, path), 0); err != nil {
+	if err := openMCIFile(path, gain, func(command string) error { return mci(command, 0) }); err != nil {
 		return board.Output{}, err
 	}
 	window, err := newMCINotifier(done)

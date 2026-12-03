@@ -24,9 +24,10 @@ type Sound struct {
 }
 
 type catalog struct {
-	NextID   int      `json:"next_id"`
-	Sounds   []Sound  `json:"sounds"`
-	SortMode SortMode `json:"sort_mode"`
+	NextID       int      `json:"next_id"`
+	Sounds       []Sound  `json:"sounds"`
+	SortMode     SortMode `json:"sort_mode"`
+	MasterVolume int      `json:"master_volume"`
 }
 
 type Library struct {
@@ -43,7 +44,7 @@ type ImportResult struct {
 
 // Open loads the catalog. The caller must hold the platform's exclusive library lock.
 func Open(dir string) (*Library, error) {
-	lib := &Library{dir: dir, data: catalog{NextID: 1, Sounds: []Sound{}}}
+	lib := &Library{dir: dir, data: catalog{NextID: 1, Sounds: []Sound{}, MasterVolume: MaxVolume}}
 	if err := os.MkdirAll(filepath.Join(dir, "sounds"), 0700); err != nil {
 		return nil, err
 	}
@@ -132,7 +133,7 @@ func (l *Library) Add(path string) (Sound, error) {
 	ext := strings.ToLower(filepath.Ext(base))
 	sound := Sound{
 		ID: l.data.NextID, Name: strings.TrimSpace(base[:len(base)-len(ext)]),
-		Ext: ext, Volume: 100,
+		Ext: ext, Volume: MaxVolume,
 	}
 	if err := sound.validate(); err != nil {
 		return Sound{}, err
@@ -191,6 +192,17 @@ func (l *Library) Rename(id int, name string) (Sound, error) {
 	return l.update(sound)
 }
 
+// EditSound saves the editable clip metadata in one catalog update.
+func (l *Library) EditSound(id int, name string, volume int) (Sound, error) {
+	sound, ok := l.Find(id)
+	if !ok {
+		return Sound{}, fmt.Errorf("sound %d not found", id)
+	}
+	sound.Name = strings.TrimSpace(name)
+	sound.Volume = volume
+	return l.update(sound)
+}
+
 // AssignShortcut assigns or clears a key and returns the updated sound.
 func (l *Library) AssignShortcut(id int, key string) (Sound, error) {
 	sound, ok := l.Find(id)
@@ -246,7 +258,9 @@ func (l *Library) Move(id, delta int) error {
 	} else if l.data.SortMode == SortManual {
 		return nil
 	}
-	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds, SortMode: SortManual})
+	next := l.data
+	next.Sounds, next.SortMode = sounds, SortManual
+	return l.save(next)
 }
 
 func (l *Library) Reorder(ids []int) error {
@@ -267,7 +281,9 @@ func (l *Library) Reorder(ids []int) error {
 		seen[id] = true
 		next = append(next, s)
 	}
-	return l.save(catalog{NextID: l.data.NextID, Sounds: next, SortMode: SortManual})
+	catalog := l.data
+	catalog.Sounds, catalog.SortMode = next, SortManual
+	return l.save(catalog)
 }
 
 func (l *Library) Remove(id int) error {
@@ -276,7 +292,9 @@ func (l *Library) Remove(id int) error {
 		return fmt.Errorf("sound %d not found", id)
 	}
 	sounds := slices.DeleteFunc(slices.Clone(l.data.Sounds), func(s Sound) bool { return s.ID == id })
-	if err := l.save(catalog{NextID: l.data.NextID, Sounds: sounds, SortMode: l.data.SortMode}); err != nil {
+	next := l.data
+	next.Sounds = sounds
+	if err := l.save(next); err != nil {
 		return err
 	}
 	if err := os.Remove(l.Path(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -301,6 +319,9 @@ func finishFile(file *os.File) error {
 }
 
 func (c catalog) validate() error {
+	if err := validateVolume(c.MasterVolume); err != nil {
+		return fmt.Errorf("master volume: %w", err)
+	}
 	if c.NextID < 1 {
 		return errors.New("invalid next sound ID")
 	}
@@ -348,10 +369,7 @@ func (s Sound) validate() error {
 	if s.Key != "" && !ValidKey(s.Key) {
 		return errors.New("tecla o combinación no soportada")
 	}
-	if s.Volume < 0 || s.Volume > 100 {
-		return errors.New("volume must be between 0 and 100")
-	}
-	return nil
+	return validateVolume(s.Volume)
 }
 
 // NormalizeKey canonicalizes a shortcut string such as "Ctrl+F9" -> "ctrl+f9".

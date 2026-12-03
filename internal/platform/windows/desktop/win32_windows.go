@@ -46,6 +46,7 @@ const (
 	wmKeyDown     = 0x0100
 	wmSysKeyDown  = 0x0104
 	wmCommand     = 0x0111
+	wmHScroll     = 0x0114
 	wmVScroll     = 0x0115
 	wmCtlColorSt  = 0x0138
 	wmCtlColorBtn = 0x0135

@@ -182,23 +182,20 @@ func (c *console) edit(command, args string) error {
 		fmt.Printf("Removed %d: %s\n", sound.ID, sound.Name)
 		return nil
 	case "rename":
-		sound.Name = value
+		_, err = c.library.Rename(sound.ID, value)
 	case "volume":
-		sound.Volume, err = strconv.Atoi(value)
-		if err != nil {
+		level, parseErr := strconv.Atoi(value)
+		if parseErr != nil {
 			return errors.New("usage: volume ID 0-100")
 		}
+		err = c.library.SetClipVolume(sound.ID, level)
 	case "bind":
 		if value == "-" {
 			value = ""
 		}
-		if _, err := c.library.AssignShortcut(sound.ID, value); err != nil {
-			return err
-		}
-		fmt.Printf("Updated %d: %s\n", sound.ID, sound.Name)
-		return nil
+		_, err = c.library.AssignShortcut(sound.ID, value)
 	}
-	if err := c.library.Update(sound); err != nil {
+	if err != nil {
 		return err
 	}
 	fmt.Printf("Updated %d: %s\n", sound.ID, sound.Name)

@@ -51,10 +51,10 @@ func (p *Player) Play(ctx context.Context) error {
 	return pipeWireError(ctx, &stderr, cmd.Run())
 }
 
-func (p *Player) StartFile(ctx context.Context, path string, volume int, done func(error)) (board.Output, error) {
+func (p *Player) StartFile(ctx context.Context, path string, gain float64, done func(error)) (board.Output, error) {
 	return startPipeWire(ctx, func(ctx context.Context) *exec.Cmd {
-		gain := strconv.FormatFloat(float64(volume)/100, 'f', 2, 64)
-		cmd := exec.CommandContext(ctx, p.executable, "--volume="+gain, "--", path)
+		level := strconv.FormatFloat(gain, 'f', -1, 64)
+		cmd := exec.CommandContext(ctx, p.executable, "--volume="+level, "--", path)
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		return cmd
 	}, done)
