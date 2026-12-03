@@ -23,7 +23,10 @@ const (
 	idBtnStop     = 1002
 	idBtnSettings = 1003
 	idLinkGitHub  = 1004
-	idSlotBase    = 2000 // + idx*10 + {0:play, 1:bind, 2:left, 3:right, 4:del}
+	idBtnPause    = 1005
+	idBtnVolume   = 1006
+	idSlotPlay    = 2000
+	idSlotMenu    = 2001
 
 	idCapCancel = 3001
 	idCapClear  = 3002
@@ -33,29 +36,31 @@ const (
 	idSetAssets = 4003
 	idSetGitHub = 4004
 	idSetClose  = 4005
+	idSetTab    = 4010
 )
 
 type slotWidgets struct {
-	sound library.Sound
-	title uintptr
-	play  uintptr
-	key   uintptr
-	left  uintptr
-	right uintptr
-	del   uintptr
+	sound  library.Sound
+	play   uintptr
+	key    uintptr
+	state  uintptr
+	menu   uintptr
+	bounds rect
 }
 
 type board struct {
-	ctx      context.Context
-	hInst    uintptr
-	hwnd     uintptr
-	gridHwnd uintptr
-	btnImp   uintptr
-	btnStop  uintptr
-	btnSet   uintptr
-	lblStat  uintptr
-	lblVer   uintptr
-	lnkGH    uintptr
+	ctx       context.Context
+	hInst     uintptr
+	hwnd      uintptr
+	gridHwnd  uintptr
+	btnImp    uintptr
+	btnStop   uintptr
+	btnPause  uintptr
+	btnVolume uintptr
+	btnSet    uintptr
+	lblStat   uintptr
+	lblVer    uintptr
+	lnkGH     uintptr
 
 	fontNorm uintptr
 	fontBold uintptr
@@ -84,10 +89,20 @@ type board struct {
 	capSound library.Sound
 	capErr   uintptr
 
-	setDlg     uintptr
-	setGlobal  uintptr
-	setSort    uintptr
-	setDiagLbl uintptr
+	setDlg        uintptr
+	setGlobal     uintptr
+	setSort       uintptr
+	setDiagLbl    uintptr
+	settingsTabs  [3]uintptr
+	settingsPages [3][]uintptr
+	settingsPage  int
+
+	editDlg   uintptr
+	editName  uintptr
+	editError uintptr
+	editID    int
+	volumeDlg uintptr
+	closing   bool
 }
 
 func Run(ctx context.Context) error {
@@ -112,13 +127,13 @@ func Run(ctx context.Context) error {
 		fontBold:  createUIFont(-15, true),
 		fontSm:    createUIFont(-13, false),
 	}
-	b.brBg, _, _ = pCreateSolidBrush.Call(rgb(0x10, 0x10, 0x12))
-	b.brCard, _, _ = pCreateSolidBrush.Call(rgb(0x17, 0x17, 0x1B))
-	b.brCardPl, _, _ = pCreateSolidBrush.Call(rgb(0x17, 0x1E, 0x2B))
-	b.brBorder, _, _ = pCreateSolidBrush.Call(rgb(0x30, 0x30, 0x38))
-	b.brAccent, _, _ = pCreateSolidBrush.Call(rgb(0x81, 0xA9, 0xF8))
-	b.brBtn, _, _ = pCreateSolidBrush.Call(rgb(0x22, 0x22, 0x28))
-	b.brPrim, _, _ = pCreateSolidBrush.Call(rgb(0xEE, 0xF0, 0xF6))
+	b.brBg, _, _ = pCreateSolidBrush.Call(rgb(0x0C, 0x0C, 0x0F))
+	b.brCard, _, _ = pCreateSolidBrush.Call(rgb(0x14, 0x13, 0x1A))
+	b.brCardPl, _, _ = pCreateSolidBrush.Call(rgb(0x21, 0x1D, 0x36))
+	b.brBorder, _, _ = pCreateSolidBrush.Call(rgb(0x26, 0x24, 0x2F))
+	b.brAccent, _, _ = pCreateSolidBrush.Call(rgb(0xA7, 0x8B, 0xFA))
+	b.brBtn, _, _ = pCreateSolidBrush.Call(rgb(0x1B, 0x19, 0x24))
+	b.brPrim, _, _ = pCreateSolidBrush.Call(rgb(0x6F, 0x5C, 0xCB))
 
 	defer func() {
 		for _, obj := range []uintptr{b.fontNorm, b.fontBold, b.fontSm, b.brBg, b.brCard, b.brCardPl, b.brBorder, b.brAccent, b.brBtn, b.brPrim} {
@@ -169,6 +184,18 @@ func Run(ctx context.Context) error {
 		if int32(ret) <= 0 {
 			break
 		}
+		root, _, _ := pGetAncestor.Call(m.hwnd, 2) // GA_ROOT
+		if root != 0 && root == b.hwnd && !b.capturing &&
+			(m.message == wmKeyDown || m.message == wmSysKeyDown) &&
+			m.wParam != 0x09 && m.wParam != 0x0D && m.wParam != 0x20 &&
+			b.playShortcut(input.WindowShortcut(uint16(m.wParam))) {
+			continue
+		}
+		if root != 0 && (root == b.hwnd || root == b.setDlg || root == b.editDlg || root == b.volumeDlg) {
+			if handled, _, _ := pIsDialogMessageW.Call(root, uintptr(unsafe.Pointer(&m))); handled != 0 {
+				continue
+			}
+		}
 		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
@@ -192,6 +219,8 @@ func (b *board) registerClasses(cursor, appIcon uintptr) {
 		return b.setWndProc(hwnd, uMsg, wParam, lParam)
 	})
 
+	panelProc := syscall.NewCallback(b.panelWndProc)
+
 	classes := []struct {
 		name string
 		proc uintptr
@@ -201,6 +230,7 @@ func (b *board) registerClasses(cursor, appIcon uintptr) {
 		{"LiveEngineGridWnd", gridProc, b.brBg},
 		{"LiveEngineCapWnd", capProc, b.brBg},
 		{"LiveEngineSetWnd", setProc, b.brBg},
+		{"PulsePanelWnd", panelProc, b.brBg},
 	}
 	for _, c := range classes {
 		wc := wndClassExW{
@@ -230,10 +260,13 @@ func (b *board) mkCtrl(cls, text string, style, id uintptr, parent uintptr, font
 
 func (b *board) buildMainChildren() {
 	b.btnImp = b.mkCtrl("BUTTON", "Importar audio...", bsOwnerDraw|wsTabStop, idBtnImport, b.hwnd, b.fontBold)
-	b.btnStop = b.mkCtrl("BUTTON", "Detener", bsOwnerDraw|wsTabStop|wsDisabled, idBtnStop, b.hwnd, b.fontNorm)
+	b.btnStop = b.mkCtrl("BUTTON", "Detener todo", bsOwnerDraw|wsTabStop|wsDisabled, idBtnStop, b.hwnd, b.fontNorm)
+	b.btnPause = b.mkCtrl("BUTTON", "Pausar", bsOwnerDraw|wsTabStop|wsDisabled, idBtnPause, b.hwnd, b.fontNorm)
+	b.btnVolume = b.mkCtrl("BUTTON", "Volumen", bsOwnerDraw|wsTabStop, idBtnVolume, b.hwnd, b.fontNorm)
 	b.btnSet = b.mkCtrl("BUTTON", "⚙ Ajustes", bsOwnerDraw|wsTabStop, idBtnSettings, b.hwnd, b.fontNorm)
 
-	b.gridHwnd = b.mkCtrl("LiveEngineGridWnd", "", wsVScroll|wsClipChildren, 0, b.hwnd, 0)
+	b.gridHwnd, _, _ = pCreateWindowExW.Call(wsExControlParent, uintptr(unsafe.Pointer(u16("LiveEngineGridWnd"))),
+		0, wsChild|wsVisible|wsVScroll|wsClipChildren, 0, 0, 10, 10, b.hwnd, 0, b.hInst, 0)
 
 	b.lblStat = b.mkCtrl("STATIC", "Listo — Arrastrá audios WAV, MP3 u OGG acá", ssLeft|ssEndEllip, 0, b.hwnd, b.fontSm)
 	b.lblVer = b.mkCtrl("STATIC", "v"+version.Version, ssLeft, 0, b.hwnd, b.fontSm)
@@ -249,9 +282,11 @@ func (b *board) layoutMain() {
 	if w < 200 || h < 150 {
 		return
 	}
-	pMoveWindow.Call(b.btnImp, 18, 14, 145, 34, 1)
-	pMoveWindow.Call(b.btnStop, 171, 14, 92, 34, 1)
-	pMoveWindow.Call(b.btnSet, uintptr(w-118), 14, 100, 34, 1)
+	pMoveWindow.Call(b.btnImp, 18, 14, 138, 36, 1)
+	pMoveWindow.Call(b.btnStop, 164, 14, 99, 36, 1)
+	pMoveWindow.Call(b.btnPause, 271, 14, 83, 36, 1)
+	pMoveWindow.Call(b.btnVolume, uintptr(w-181), 14, 75, 36, 1)
+	pMoveWindow.Call(b.btnSet, uintptr(w-99), 14, 81, 36, 1)
 
 	gridH := h - 62 - 34
 	if gridH < 60 {
@@ -265,104 +300,106 @@ func (b *board) layoutMain() {
 }
 
 func (b *board) rebuildSlots() {
-	for _, s := range b.slots {
-		for _, h := range []uintptr{s.title, s.play, s.key, s.left, s.right, s.del} {
-			pDestroyWindow.Call(h)
+	focus, _, _ := pGetFocus.Call()
+	var focusID int
+	for _, slot := range b.slots {
+		if focus == slot.play || focus == slot.menu {
+			focusID = slot.sound.ID
+		}
+		for _, handle := range []uintptr{slot.play, slot.key, slot.state, slot.menu} {
+			pDestroyWindow.Call(handle)
 		}
 	}
 	sounds := b.library.Sounds()
 	b.slots = make([]slotWidgets, len(sounds))
-	for i, snd := range sounds {
-		base := uintptr(idSlotBase + i*10)
-		keyLabel := library.FormatKey(snd.Key)
-		if keyLabel == "" {
-			keyLabel = "Asignar tecla..."
+	for i, sound := range sounds {
+		key := library.FormatKey(sound.Key)
+		if key == "" {
+			key = "Sin atajo"
 		}
 		b.slots[i] = slotWidgets{
-			sound: snd,
-			title: b.mkCtrl("STATIC", snd.Name, ssLeft|ssEndEllip, 0, b.gridHwnd, b.fontBold),
-			play:  b.mkCtrl("BUTTON", "Reproducir", bsOwnerDraw|wsTabStop, base+0, b.gridHwnd, b.fontNorm),
-			key:   b.mkCtrl("BUTTON", keyLabel, bsOwnerDraw|wsTabStop, base+1, b.gridHwnd, b.fontNorm),
-			left:  b.mkCtrl("BUTTON", "<", bsOwnerDraw, base+2, b.gridHwnd, b.fontSm),
-			right: b.mkCtrl("BUTTON", ">", bsOwnerDraw, base+3, b.gridHwnd, b.fontSm),
-			del:   b.mkCtrl("BUTTON", "x", bsOwnerDraw, base+4, b.gridHwnd, b.fontSm),
+			sound: sound,
+			play:  b.mkCtrl("BUTTON", sound.Name, bsOwnerDraw|wsTabStop|bsNotify, idSlotPlay, b.gridHwnd, b.fontBold),
+			key:   b.mkCtrl("STATIC", key, ssLeft|ssEndEllip, 0, b.gridHwnd, b.fontSm),
+			state: b.mkCtrl("STATIC", "", ssLeft|ssEndEllip, 0, b.gridHwnd, b.fontSm),
+			menu:  b.mkCtrl("BUTTON", "Opciones", bsOwnerDraw|wsTabStop|bsNotify, idSlotMenu, b.gridHwnd, b.fontSm),
 		}
 	}
 	b.layoutGrid()
-	pInvalidateRect.Call(b.gridHwnd, 0, 1)
+	b.syncTransport()
+	for _, slot := range b.slots {
+		if focusID != 0 && slot.sound.ID == focusID {
+			pSetFocus.Call(slot.play)
+			break
+		}
+	}
 }
+
+const cardHeight int32 = 112
 
 func (b *board) layoutGrid() {
 	var rc rect
 	pGetClientRect.Call(b.gridHwnd, uintptr(unsafe.Pointer(&rc)))
-	w := rc.right - rc.left
-	h := rc.bottom - rc.top
-	if w <= 0 {
+	w, h := rc.right, rc.bottom
+	if w <= 0 || h <= 0 {
 		return
 	}
 	const gap int32 = 12
-	const cardW int32 = 190
-	const cardH int32 = 124
-	cols := (w - gap) / (cardW + gap)
-	if cols < 1 {
-		cols = 1
-	}
+	cols := max(1, min(4, (w-gap)/(170+gap)))
+	cardWidth := max(1, (w-gap*(cols+1))/cols)
 	rows := (int32(len(b.slots)) + cols - 1) / cols
-	totalH := rows*(cardH+gap) + gap
-	maxScroll := totalH - h
-	if maxScroll < 0 {
-		maxScroll = 0
-	}
-	if b.scrollY > maxScroll {
-		b.scrollY = maxScroll
-	}
-	if b.scrollY < 0 {
-		b.scrollY = 0
-	}
-	si := scrollInfo{
-		cbSize: uint32(unsafe.Sizeof(scrollInfo{})),
-		fMask:  sifAll,
-		nMin:   0,
-		nMax:   totalH,
-		nPage:  uint32(h),
-		nPos:   b.scrollY,
-	}
+	totalH := rows*(cardHeight+gap) + gap
+	b.scrollY = max(0, min(b.scrollY, totalH-h))
+	si := scrollInfo{cbSize: uint32(unsafe.Sizeof(scrollInfo{})), fMask: sifAll, nMax: totalH - 1, nPage: uint32(h), nPos: b.scrollY}
 	pSetScrollInfo.Call(b.gridHwnd, sbVert, uintptr(unsafe.Pointer(&si)), 1)
 
-	for i, s := range b.slots {
-		col := int32(i) % cols
-		row := int32(i) / cols
-		x := gap + col*(cardW+gap)
-		y := gap + row*(cardH+gap) - b.scrollY
-		pMoveWindow.Call(s.title, uintptr(x+12), uintptr(y+12), uintptr(cardW-92), 22, 1)
-		pMoveWindow.Call(s.left, uintptr(x+cardW-76), uintptr(y+10), 22, 22, 1)
-		pMoveWindow.Call(s.right, uintptr(x+cardW-52), uintptr(y+10), 22, 22, 1)
-		pMoveWindow.Call(s.del, uintptr(x+cardW-28), uintptr(y+10), 22, 22, 1)
-		pMoveWindow.Call(s.play, uintptr(x+12), uintptr(y+44), uintptr(cardW-24), 30, 1)
-		pMoveWindow.Call(s.key, uintptr(x+12), uintptr(y+82), uintptr(cardW-24), 30, 1)
+	for i := range b.slots {
+		slot := &b.slots[i]
+		x := gap + int32(i)%cols*(cardWidth+gap)
+		y := gap + int32(i)/cols*(cardHeight+gap) - b.scrollY
+		slot.bounds = rect{x, y, x + cardWidth, y + cardHeight}
+		pMoveWindow.Call(slot.key, uintptr(x+12), uintptr(y+13), uintptr(cardWidth-94), 18, 1)
+		pMoveWindow.Call(slot.menu, uintptr(x+cardWidth-77), uintptr(y+9), 66, 25, 1)
+		pMoveWindow.Call(slot.play, uintptr(x+11), uintptr(y+37), uintptr(cardWidth-22), 42, 1)
+		pMoveWindow.Call(slot.state, uintptr(x+12), uintptr(y+83), uintptr(cardWidth-24), 18, 1)
 	}
 }
 
-func (b *board) setStatus(msg string) {
-	pSetWindowTextW.Call(b.lblStat, uintptr(unsafe.Pointer(u16(msg))))
-	var enable uintptr
-	if b.playback.ActiveID() != 0 {
-		enable = 1
+func (b *board) setStatus(message string) {
+	pSetWindowTextW.Call(b.lblStat, uintptr(unsafe.Pointer(u16(message))))
+	b.syncTransport()
+}
+
+func (b *board) syncTransport() {
+	controls := boardview.Transport(b.playback.State())
+	pEnableWindow.Call(b.btnStop, winBool(controls.StopEnabled))
+	pEnableWindow.Call(b.btnPause, winBool(controls.PauseEnabled))
+	pSetWindowTextW.Call(b.btnPause, uintptr(unsafe.Pointer(u16(controls.PauseLabel))))
+	for _, slot := range b.slots {
+		badge := ""
+		if slot.sound.ID == controls.ActiveID {
+			badge = controls.Badge
+		}
+		pSetWindowTextW.Call(slot.state, uintptr(unsafe.Pointer(u16(badge))))
+		pInvalidateRect.Call(slot.play, 0, 1)
 	}
-	pEnableWindow.Call(b.btnStop, enable)
-	pInvalidateRect.Call(b.btnStop, 0, 1)
 	pInvalidateRect.Call(b.gridHwnd, 0, 1)
+}
+
+func winBool(enabled bool) uintptr {
+	if enabled {
+		return 1
+	}
+	return 0
 }
 
 func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uintptr {
 	switch uMsg {
+	case wmGetMinMaxInfo:
+		b.setMinimumSize(lParam)
+		return 0
 	case wmSize:
 		b.layoutMain()
-		return 0
-	case wmKeyDown, wmSysKeyDown:
-		if !b.capturing {
-			b.playShortcut(input.WindowShortcut(uint16(wParam)))
-		}
 		return 0
 	case wmDropFiles:
 		b.handleDrop(wParam)
@@ -370,7 +407,7 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 	case wmCtlColorSt:
 		pSetBkMode.Call(wParam, 1)
 		if lParam == b.lnkGH {
-			pSetTextColor.Call(wParam, rgb(0x81, 0xA9, 0xF8))
+			pSetTextColor.Call(wParam, rgb(0xA7, 0x8B, 0xFA))
 		} else if lParam == b.lblVer {
 			pSetTextColor.Call(wParam, rgb(0x8F, 0x8F, 0x9E))
 		} else {
@@ -388,6 +425,11 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		case idBtnStop:
 			b.playback.Stop()
 			b.setStatus("Detenido")
+		case idBtnPause:
+			err := b.playback.TogglePause()
+			b.setStatus(boardview.Message(boardview.PauseMessage(b.playback.State(), err), err))
+		case idBtnVolume:
+			b.openVolume()
 		case idBtnSettings:
 			b.openSettings()
 		case idLinkGitHub:
@@ -398,6 +440,7 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		b.handleWake()
 		return 0
 	case wmClose:
+		b.closing = true
 		pDestroyWindow.Call(hwnd)
 		return 0
 	case wmDestroy:
@@ -417,28 +460,14 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		pGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 		pFillRect.Call(hdc, uintptr(unsafe.Pointer(&rc)), b.brBg)
 
-		w := rc.right - rc.left
-		const gap int32 = 12
-		const cardW int32 = 190
-		const cardH int32 = 124
-		cols := (w - gap) / (cardW + gap)
-		if cols < 1 {
-			cols = 1
-		}
-		for i, s := range b.slots {
-			col := int32(i) % cols
-			row := int32(i) / cols
-			x := gap + col*(cardW+gap)
-			y := gap + row*(cardH+gap) - b.scrollY
-			card := rect{x, y, x + cardW, y + cardH}
-			bg := b.brCard
-			br := b.brBorder
-			if s.sound.ID == b.playback.ActiveID() {
-				bg = b.brCardPl
-				br = b.brAccent
+		for _, slot := range b.slots {
+			card := slot.bounds
+			background, border := b.brCard, b.brBorder
+			if slot.sound.ID == b.playback.ActiveID() {
+				background, border = b.brCardPl, b.brAccent
 			}
-			pFillRect.Call(hdc, uintptr(unsafe.Pointer(&card)), bg)
-			pFrameRect.Call(hdc, uintptr(unsafe.Pointer(&card)), br)
+			pFillRect.Call(hdc, uintptr(unsafe.Pointer(&card)), background)
+			pFrameRect.Call(hdc, uintptr(unsafe.Pointer(&card)), border)
 		}
 		if len(b.slots) == 0 {
 			pSetBkMode.Call(hdc, 1)
@@ -451,7 +480,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		pSetBkMode.Call(wParam, 1)
 		pSetTextColor.Call(wParam, rgb(0xF3, 0xF3, 0xF5))
 		for _, s := range b.slots {
-			if lParam == s.title && s.sound.ID == b.playback.ActiveID() {
+			if (lParam == s.key || lParam == s.state) && s.sound.ID == b.playback.ActiveID() {
 				return b.brCardPl
 			}
 		}
@@ -489,30 +518,23 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		b.layoutGrid()
 		pInvalidateRect.Call(hwnd, 0, 1)
 		return 0
+	case wmContextMenu:
+		if index := b.slotIndex(wParam); index >= 0 {
+			b.openClipMenu(index)
+		}
+		return 0
 	case wmCommand:
-		id := int(wParam & 0xFFFF)
-		if id >= idSlotBase {
-			idx := (id - idSlotBase) / 10
-			act := (id - idSlotBase) % 10
-			if idx >= 0 && idx < len(b.slots) {
-				snd := b.slots[idx].sound
-				switch act {
-				case 0:
-					b.playStatus(b.playback.PlayID(snd.ID))
-				case 1:
-					b.openCapture(snd)
-				case 2:
-					b.moveSound(snd.ID, -1)
-				case 3:
-					b.moveSound(snd.ID, 1)
-				case 4:
-					if err := b.playback.Remove(snd.ID); err != nil {
-						b.setStatus(boardview.Message("No se pudo eliminar", err))
-					} else {
-						b.rebuildSlots()
-						b.setStatus("Sonido eliminado")
-					}
+		if index := b.slotIndex(lParam); index >= 0 {
+			notification := wParam >> 16 & 0xFFFF
+			switch notification {
+			case 0: // BN_CLICKED
+				if wParam&0xFFFF == idSlotPlay {
+					b.playStatus(b.playback.PlayID(b.slots[index].sound.ID))
+				} else {
+					b.openClipMenu(index)
 				}
+			case 6: // BN_SETFOCUS
+				b.revealSlot(index)
 			}
 		}
 		return 0
@@ -525,23 +547,104 @@ func (b *board) drawButton(dis *drawItemStruct, inGrid bool) {
 	if dis == nil {
 		return
 	}
-	bg := b.brBtn
-	fg := rgb(0xF3, 0xF3, 0xF5)
-	if dis.hwndItem == b.btnImp {
-		bg = b.brPrim
-		fg = rgb(0x15, 0x15, 0x1A)
+	background, border := b.brBtn, b.brBorder
+	fg := rgb(0xF3, 0xF3, 0xF6)
+	flags := uintptr(dtCenter | dtVCenter | dtSingle | dtEndEllip)
+	textArea := dis.rcItem
+	if dis.hwndItem == b.btnImp || dis.ctlID == idPanelSave {
+		background = b.brPrim
 	}
-	if (dis.itemState & 0x0004) != 0 { // ODS_DISABLED
+	if dis.ctlID == uint32(idSetTab+b.settingsPage) {
+		background, border = b.brCardPl, b.brAccent
+	}
+	if inGrid && dis.ctlID == idSlotPlay {
+		flags &^= dtCenter
+		textArea.left += 8
+		textArea.right -= 8
+		background = b.brCard
+		if index := b.slotIndex(dis.hwndItem); index >= 0 && b.slots[index].sound.ID == b.playback.ActiveID() {
+			background, border = b.brCardPl, b.brAccent
+		}
+	}
+	if dis.itemState&0x0004 != 0 { // ODS_DISABLED
 		fg = rgb(0x77, 0x77, 0x85)
 	}
-	pFillRect.Call(dis.hDC, uintptr(unsafe.Pointer(&dis.rcItem)), bg)
-	pFrameRect.Call(dis.hDC, uintptr(unsafe.Pointer(&dis.rcItem)), b.brBorder)
-	buf := make([]uint16, 128)
-	pSendMessageW.Call(dis.hwndItem, 0x000D, 128, uintptr(unsafe.Pointer(&buf[0]))) // WM_GETTEXT
+	pFillRect.Call(dis.hDC, uintptr(unsafe.Pointer(&dis.rcItem)), background)
+	pFrameRect.Call(dis.hDC, uintptr(unsafe.Pointer(&dis.rcItem)), border)
+	text := windowText(dis.hwndItem)
 	pSetBkMode.Call(dis.hDC, 1)
 	pSetTextColor.Call(dis.hDC, fg)
-	pDrawTextW.Call(dis.hDC, uintptr(unsafe.Pointer(&buf[0])), ^uintptr(0), uintptr(unsafe.Pointer(&dis.rcItem)), dtCenter|dtVCenter|dtSingle|dtEndEllip)
-	_ = inGrid
+	pDrawTextW.Call(dis.hDC, uintptr(unsafe.Pointer(u16(text))), ^uintptr(0), uintptr(unsafe.Pointer(&textArea)), flags|0x0800)
+	if dis.itemState&0x0010 != 0 { // ODS_FOCUS
+		focus := dis.rcItem
+		focus.left += 3
+		focus.top += 3
+		focus.right -= 3
+		focus.bottom -= 3
+		pDrawFocusRect.Call(dis.hDC, uintptr(unsafe.Pointer(&focus)))
+	}
+}
+
+func (b *board) slotIndex(hwnd uintptr) int {
+	if hwnd != 0 {
+		for i, slot := range b.slots {
+			if hwnd == slot.play || hwnd == slot.menu || hwnd == slot.key || hwnd == slot.state {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (b *board) revealSlot(index int) {
+	var rc rect
+	pGetClientRect.Call(b.gridHwnd, uintptr(unsafe.Pointer(&rc)))
+	card := b.slots[index].bounds
+	if card.top < 0 {
+		b.scrollY += card.top - 8
+	} else if card.bottom > rc.bottom {
+		b.scrollY += card.bottom - rc.bottom + 8
+	} else {
+		return
+	}
+	b.layoutGrid()
+	pInvalidateRect.Call(b.gridHwnd, 0, 1)
+}
+
+func (b *board) openClipMenu(index int) {
+	slot := b.slots[index]
+	menu, _, _ := pCreatePopupMenu.Call()
+	if menu == 0 {
+		return
+	}
+	defer pDestroyMenu.Call(menu)
+	for _, item := range boardview.ClipMenu(index, len(b.slots)) {
+		var flags uintptr
+		if !item.Enabled {
+			flags = 1 // MF_GRAYED
+		}
+		pAppendMenuW.Call(menu, flags, uintptr(item.Action), uintptr(unsafe.Pointer(u16(item.Label))))
+	}
+	var anchor rect
+	pGetWindowRect.Call(slot.menu, uintptr(unsafe.Pointer(&anchor)))
+	const returnCommand = 0x0100
+	chosen, _, _ := pTrackPopupMenu.Call(menu, returnCommand|2, uintptr(anchor.left), uintptr(anchor.bottom), 0, b.hwnd, 0)
+	action := boardview.ClipAction(chosen)
+	switch action {
+	case boardview.EditClip:
+		b.openEdit(slot.sound)
+	case boardview.BindClip:
+		b.openCapture(slot.sound)
+	case boardview.MoveClipEarlier, boardview.MoveClipLater:
+		b.moveSound(slot.sound.ID, action.Direction())
+	case boardview.RemoveClip:
+		if err := b.playback.Remove(slot.sound.ID); err != nil {
+			b.setStatus(boardview.Message("No se pudo eliminar", err))
+		} else {
+			b.rebuildSlots()
+			b.setStatus("Sonido eliminado")
+		}
+	}
 }
 
 func (b *board) openImportDialog() {
@@ -663,51 +766,77 @@ func (b *board) openSettings() {
 		pShowWindow.Call(b.setDlg, swShow)
 		return
 	}
-	dlg, _, _ := pCreateWindowExW.Call(
-		0, uintptr(unsafe.Pointer(u16("LiveEngineSetWnd"))),
-		uintptr(unsafe.Pointer(u16("Ajustes"))),
-		0x80C80000|wsVisible,
-		200, 160, 470, 340, b.hwnd, 0, b.hInst, 0,
-	)
+	dlg, _, _ := pCreateWindowExW.Call(wsExControlParent, uintptr(unsafe.Pointer(u16("LiveEngineSetWnd"))),
+		uintptr(unsafe.Pointer(u16("Ajustes"))), 0x80C80000, 200, 160, 520, 355, b.hwnd, 0, b.hInst, 0)
+	if dlg == 0 {
+		b.setStatus("No se pudieron abrir los ajustes")
+		return
+	}
 	b.setDlg = dlg
 	setDarkTitleBar(dlg)
-
-	b.setGlobal = b.mkCtrl("BUTTON", "Escuchar teclas con la ventana minimizada (Raw Input)", bsAutoCheck, idSetGlobal, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setGlobal, 20, 20, 420, 26, 1)
-	if b.settings.GlobalHotkeys {
-		pSendMessageW.Call(b.setGlobal, bmSetCheck, bstChecked, 0)
+	for i, label := range []string{"General", "Reproducción", "Atajos"} {
+		b.settingsTabs[i] = b.mkCtrl("BUTTON", label, bsOwnerDraw|wsTabStop, uintptr(idSetTab+i), dlg, b.fontNorm)
+		moveControl(b.settingsTabs[i], 20+i*154, 16, 147, 33)
 	}
 
-	diagTxt := "Última tecla detectada: " + b.lastKey
-	if b.lastKey == "" {
-		diagTxt = "Última tecla detectada: —"
+	label := func(page int, text string, x, y, width int, font uintptr) {
+		hwnd := b.mkCtrl("STATIC", text, ssLeft|ssEndEllip, 0, dlg, font)
+		moveControl(hwnd, x, y, width, 25)
+		b.settingsPages[page] = append(b.settingsPages[page], hwnd)
 	}
-	b.setDiagLbl = b.mkCtrl("STATIC", diagTxt, ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(b.setDiagLbl, 20, 56, 420, 22, 1)
 
-	sortTitle := b.mkCtrl("STATIC", "Orden de los sonidos:", ssLeft, 0, dlg, b.fontBold)
-	pMoveWindow.Call(sortTitle, 20, 92, 180, 24, 1)
-	b.setSort = b.mkCtrl("COMBOBOX", "", cbsDropDownL, idSetSort, dlg, b.fontNorm)
-	pMoveWindow.Call(b.setSort, 210, 90, 230, 140, 1)
+	label(0, "Orden de los sonidos", 20, 75, 175, b.fontBold)
+	b.setSort = b.mkCtrl("COMBOBOX", "", cbsDropDownL|wsTabStop, idSetSort, dlg, b.fontNorm)
+	moveControl(b.setSort, 206, 70, 270, 150)
+	b.settingsPages[0] = append(b.settingsPages[0], b.setSort)
 	for _, option := range boardview.SortOptions() {
 		pSendMessageW.Call(b.setSort, cbAddString, 0, uintptr(unsafe.Pointer(u16(option.Label))))
 	}
 	b.showSortMode()
+	label(0, "Carpeta de audios", 20, 118, 425, b.fontBold)
+	label(0, b.library.SoundsDir(), 20, 151, 330, b.fontSm)
+	assets := b.mkCtrl("BUTTON", "Abrir carpeta", bsOwnerDraw|wsTabStop, idSetAssets, dlg, b.fontSm)
+	moveControl(assets, 360, 146, 116, 31)
+	b.settingsPages[0] = append(b.settingsPages[0], assets)
+	label(0, "Versión instalada: v"+version.Version, 20, 198, 295, b.fontSm)
+	repo := b.mkCtrl("BUTTON", "GitHub", bsOwnerDraw|wsTabStop, idSetGitHub, dlg, b.fontSm)
+	moveControl(repo, 360, 190, 116, 31)
+	b.settingsPages[0] = append(b.settingsPages[0], repo)
 
-	asTitle := b.mkCtrl("STATIC", "Carpeta de audios (copia interna):", ssLeft, 0, dlg, b.fontBold)
-	pMoveWindow.Call(asTitle, 20, 136, 420, 22, 1)
-	asPath := b.mkCtrl("STATIC", b.library.SoundsDir(), ssLeft|ssEndEllip, 0, dlg, b.fontSm)
-	pMoveWindow.Call(asPath, 20, 162, 300, 22, 1)
-	asBtn := b.mkCtrl("BUTTON", "Abrir carpeta", bsOwnerDraw, idSetAssets, dlg, b.fontNorm)
-	pMoveWindow.Call(asBtn, 330, 156, 110, 30, 1)
+	label(1, "Al disparar un sonido", 20, 75, 450, b.fontBold)
+	label(1, boardview.PlaybackPolicy, 20, 108, 450, b.fontNorm)
 
-	verLbl := b.mkCtrl("STATIC", "Versión instalada: v"+version.Version, ssLeft, 0, dlg, b.fontSm)
-	pMoveWindow.Call(verLbl, 20, 214, 260, 22, 1)
-	ghBtn := b.mkCtrl("STATIC", "GitHub (@tomihq)", ssLeft|ssNotify, idSetGitHub, dlg, b.fontSm)
-	pMoveWindow.Call(ghBtn, 310, 214, 130, 22, 1)
+	label(2, "Atajos globales", 20, 75, 450, b.fontBold)
+	b.setGlobal = b.mkCtrl("BUTTON", "Escuchar con la ventana minimizada", bsAutoCheck|wsTabStop, idSetGlobal, dlg, b.fontNorm)
+	moveControl(b.setGlobal, 20, 106, 450, 31)
+	pSendMessageW.Call(b.setGlobal, bmSetCheck, winBool(b.settings.GlobalHotkeys), 0)
+	lastKey := b.lastKey
+	if lastKey == "" {
+		lastKey = "—"
+	}
+	b.setDiagLbl = b.mkCtrl("STATIC", "Última tecla detectada: "+lastKey, ssLeft|ssEndEllip, 0, dlg, b.fontSm)
+	moveControl(b.setDiagLbl, 20, 148, 450, 25)
+	b.settingsPages[2] = append(b.settingsPages[2], b.setGlobal, b.setDiagLbl)
 
-	clsBtn := b.mkCtrl("BUTTON", "Cerrar", bsOwnerDraw, idSetClose, dlg, b.fontNorm)
-	pMoveWindow.Call(clsBtn, 344, 256, 96, 32, 1)
+	closeButton := b.mkCtrl("BUTTON", "Cerrar", bsOwnerDraw|wsTabStop, idSetClose, dlg, b.fontNorm)
+	moveControl(closeButton, 384, 250, 92, 34)
+	b.showSettingsPage(0)
+	pShowWindow.Call(dlg, swShow)
+	pSetFocus.Call(b.settingsTabs[0])
+}
+
+func (b *board) showSettingsPage(selected int) {
+	b.settingsPage = selected
+	for index, controls := range b.settingsPages {
+		var show uintptr
+		if index == selected {
+			show = swShow
+		}
+		for _, hwnd := range controls {
+			pShowWindow.Call(hwnd, show)
+		}
+		pInvalidateRect.Call(b.settingsTabs[index], 0, 1)
+	}
 }
 
 func (b *board) showSortMode() {
@@ -762,7 +891,9 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 			openURL(b.library.SoundsDir())
 		case idSetGitHub:
 			openURL(version.RepoURL)
-		case idSetClose:
+		case idSetTab, idSetTab + 1, idSetTab + 2:
+			b.showSettingsPage(id - idSetTab)
+		case idSetClose, 2:
 			pDestroyWindow.Call(hwnd)
 		}
 		return 0
@@ -770,6 +901,8 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		b.setDlg = 0
 		b.setSort = 0
 		b.setDiagLbl = 0
+		b.settingsPages = [3][]uintptr{}
+		b.settingsTabs = [3]uintptr{}
 		return 0
 	}
 	r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(uMsg), wParam, lParam)
@@ -811,10 +944,12 @@ func (b *board) playStatus(sound library.Sound, err error) {
 	b.setStatus(boardview.Message(boardview.PlayMessage(sound, err), err))
 }
 
-func (b *board) playShortcut(key string) {
-	if sound, found, err := b.playback.PlayShortcut(key); found {
+func (b *board) playShortcut(key string) bool {
+	sound, found, err := b.playback.PlayShortcut(key)
+	if found {
 		b.playStatus(sound, err)
 	}
+	return found
 }
 
 func (b *board) handleWake() {
@@ -827,7 +962,8 @@ func (b *board) handleWake() {
 					pSetWindowTextW.Call(b.setDiagLbl, uintptr(unsafe.Pointer(u16("Última tecla detectada: "+b.lastKey))))
 				}
 			}
-			if !b.capturing {
+			foreground, _, _ := pGetForegroundWindow.Call()
+			if !b.capturing && foreground != b.hwnd {
 				b.playShortcut(ev.Shortcut)
 			}
 		default:

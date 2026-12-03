@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 
+	"github.com/tomihq/live-engine-soundboard/internal/board"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
@@ -33,52 +35,71 @@ func NewPlayer(clip playback.Clip) (*Player, error) {
 	return player, nil
 }
 
+func (p *Player) toneCommand(ctx context.Context) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, p.executable, "-")
+	cmd.Stdin = bytes.NewReader(p.wave)
+	return cmd
+}
+
 func (p *Player) Play(ctx context.Context) error {
 	if len(p.wave) == 0 {
 		return errors.New("no startup clip was loaded")
 	}
-	cmd := exec.CommandContext(ctx, p.executable, "-")
-	cmd.Stdin = bytes.NewReader(p.wave)
-	return runPlayback(ctx, cmd)
+	var stderr bytes.Buffer
+	cmd := p.toneCommand(ctx)
+	cmd.Stderr = &stderr
+	return pipeWireError(ctx, &stderr, cmd.Run())
 }
 
-func (p *Player) PlayFile(ctx context.Context, path string, volume int) error {
-	gain := strconv.FormatFloat(float64(volume)/100, 'f', 2, 64)
-	cmd := exec.CommandContext(ctx, p.executable, "--volume="+gain, "--", path)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	return runPlayback(ctx, cmd)
+func (p *Player) StartFile(ctx context.Context, path string, volume int, done func(error)) (board.Output, error) {
+	return startPipeWire(ctx, func(ctx context.Context) *exec.Cmd {
+		gain := strconv.FormatFloat(float64(volume)/100, 'f', 2, 64)
+		cmd := exec.CommandContext(ctx, p.executable, "--volume="+gain, "--", path)
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		return cmd
+	}, done)
 }
 
-func (p *Player) StartFile(ctx context.Context, path string, volume int, done func(error)) (func(), error) {
-	return startPipeWire(ctx, func(ctx context.Context) error {
-		return p.PlayFile(ctx, path, volume)
-	}, done), nil
+func (p *Player) StartTone(ctx context.Context, done func(error)) (board.Output, error) {
+	if len(p.wave) == 0 {
+		return board.Output{}, errors.New("no startup clip was loaded")
+	}
+	return startPipeWire(ctx, p.toneCommand, done)
 }
 
-func (p *Player) StartTone(ctx context.Context, done func(error)) (func(), error) {
-	return startPipeWire(ctx, p.Play, done), nil
-}
-
-func startPipeWire(ctx context.Context, play func(context.Context) error, done func(error)) func() {
+func startPipeWire(ctx context.Context, command func(context.Context) *exec.Cmd, done func(error)) (board.Output, error) {
 	ctx, cancel := context.WithCancel(ctx)
+	var stderr bytes.Buffer
+	cmd := command(ctx)
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return board.Output{}, fmt.Errorf("start PipeWire playback: %w", err)
+	}
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		err := play(ctx)
+		err := pipeWireError(ctx, &stderr, cmd.Wait())
 		if !errors.Is(err, context.Canceled) {
 			done(err)
 		}
 	}()
-	return func() {
-		cancel()
-		<-finished
-	}
+	return board.Output{
+		Stop: func() {
+			cancel()
+			<-finished
+		},
+		SetPaused: func(paused bool) error {
+			signal := syscall.SIGCONT
+			if paused {
+				signal = syscall.SIGSTOP
+			}
+			return cmd.Process.Signal(signal)
+		},
+	}, nil
 }
 
-func runPlayback(ctx context.Context, cmd *exec.Cmd) error {
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+func pipeWireError(ctx context.Context, stderr *bytes.Buffer, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

@@ -2,14 +2,26 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
-// StartFile starts a platform output. Its stop function releases the output and
-// waits for any pending completion callback to finish.
-type StartFile func(context.Context, string, int, func(error)) (stop func(), err error)
+// Output holds the controls of a single native playback run. Stop waits for
+// any completion callback to finish before releasing the output.
+type Output struct {
+	Stop      func()
+	SetPaused func(bool) error
+}
+
+type StartFile func(context.Context, string, int, func(error)) (Output, error)
+
+type PlaybackState struct {
+	ActiveID int
+	Paused   bool
+	CanPause bool
+}
 
 type Playback struct {
 	ctx     context.Context
@@ -20,9 +32,10 @@ type Playback struct {
 }
 
 type playbackRun struct {
-	sound library.Sound
-	stop  func()
-	done  chan error
+	sound  library.Sound
+	output Output
+	paused bool
+	done   chan error
 }
 
 // NewPlayback creates playback state for one event loop. The output can report
@@ -31,11 +44,25 @@ func NewPlayback(ctx context.Context, lib *library.Library, output StartFile, no
 	return &Playback{ctx: ctx, library: lib, output: output, notify: notify}
 }
 
-func (p *Playback) ActiveID() int {
+func (p *Playback) State() PlaybackState {
 	if p.active == nil {
-		return 0
+		return PlaybackState{}
 	}
-	return p.active.sound.ID
+	return PlaybackState{ActiveID: p.active.sound.ID, Paused: p.active.paused, CanPause: p.active.output.SetPaused != nil}
+}
+
+func (p *Playback) ActiveID() int { return p.State().ActiveID }
+
+func (p *Playback) TogglePause() error {
+	run := p.active
+	if run == nil || run.output.SetPaused == nil {
+		return errors.New("No hay una reproducción que se pueda pausar")
+	}
+	if err := run.output.SetPaused(!run.paused); err != nil {
+		return err
+	}
+	run.paused = !run.paused
+	return nil
 }
 
 func (p *Playback) PlayID(id int) (library.Sound, error) {
@@ -59,16 +86,16 @@ func (p *Playback) Play(sound library.Sound) error {
 	if err != nil {
 		return err
 	}
-	return p.Start(sound, func(done func(error)) (func(), error) {
+	return p.Start(sound, func(done func(error)) (Output, error) {
 		return p.output(p.ctx, path, sound.Volume, done)
 	})
 }
 
 // Start replaces the current sound. The terminal uses this for the probe clip.
-func (p *Playback) Start(sound library.Sound, start func(func(error)) (func(), error)) error {
+func (p *Playback) Start(sound library.Sound, start func(func(error)) (Output, error)) error {
 	p.Stop()
 	run := &playbackRun{sound: sound, done: make(chan error, 1)}
-	stop, err := start(func(err error) {
+	output, err := start(func(err error) {
 		select {
 		case run.done <- err:
 			p.notify()
@@ -78,7 +105,7 @@ func (p *Playback) Start(sound library.Sound, start func(func(error)) (func(), e
 	if err != nil {
 		return err
 	}
-	run.stop = stop
+	run.output = output
 	p.active = run
 	return nil
 }
@@ -87,7 +114,7 @@ func (p *Playback) Stop() {
 	if p.active != nil {
 		run := p.active
 		p.active = nil
-		run.stop()
+		run.output.Stop()
 	}
 }
 

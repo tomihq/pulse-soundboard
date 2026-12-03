@@ -15,16 +15,23 @@ const (
 	wsClipChildren     = 0x02000000
 	wsTabStop          = 0x00010000
 	wsDisabled         = 0x08000000
+	wsExControlParent  = 0x00010000
+	bsNotify           = 0x00004000
+	esAutoHScroll      = 0x0080
+	wmGetMinMaxInfo    = 0x0024
+	wmContextMenu      = 0x007B
+	wmCtlColorEdit     = 0x0133
+	wmCtlColorListBox  = 0x0134
 
 	bsPushButton = 0x00000000
 	bsOwnerDraw  = 0x0000000B
 	bsAutoCheck  = 0x00000003
 	cbsDropDownL = 0x0003
 
-	ssLeft      = 0x00000000
-	ssCenter    = 0x00000001
-	ssEndEllip  = 0x0000C000
-	ssNotify    = 0x00000100
+	ssLeft     = 0x00000000
+	ssCenter   = 0x00000001
+	ssEndEllip = 0x0000C000
+	ssNotify   = 0x00000100
 
 	wmCreate      = 0x0001
 	wmDestroy     = 0x0002
@@ -57,13 +64,13 @@ const (
 	sbPageDown      = 3
 	sifAll          = 0x0017
 
-	cbAddString    = 0x0143
-	cbSetCurSel    = 0x014E
-	cbGetCurSel    = 0x0147
-	cbnSelChange   = 1
-	bmGetCheck     = 0x00F0
-	bmSetCheck     = 0x00F1
-	bstChecked     = 1
+	cbAddString  = 0x0143
+	cbSetCurSel  = 0x014E
+	cbGetCurSel  = 0x0147
+	cbnSelChange = 1
+	bmGetCheck   = 0x00F0
+	bmSetCheck   = 0x00F1
+	bstChecked   = 1
 
 	ofnAllowMultiSel = 0x00000200
 	ofnExplorer      = 0x00080000
@@ -93,6 +100,16 @@ var (
 	pRtlMoveMemory        = kernel32.NewProc("RtlMoveMemory")
 	pRegisterClassExW     = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW      = user32.NewProc("CreateWindowExW")
+	pIsDialogMessageW     = user32.NewProc("IsDialogMessageW")
+	pGetAncestor          = user32.NewProc("GetAncestor")
+	pGetForegroundWindow  = user32.NewProc("GetForegroundWindow")
+	pGetFocus             = user32.NewProc("GetFocus")
+	pGetWindowRect        = user32.NewProc("GetWindowRect")
+	pDrawFocusRect        = user32.NewProc("DrawFocusRect")
+	pCreatePopupMenu      = user32.NewProc("CreatePopupMenu")
+	pAppendMenuW          = user32.NewProc("AppendMenuW")
+	pTrackPopupMenu       = user32.NewProc("TrackPopupMenu")
+	pDestroyMenu          = user32.NewProc("DestroyMenu")
 	pDestroyWindow        = user32.NewProc("DestroyWindow")
 	pShowWindow           = user32.NewProc("ShowWindow")
 	pUpdateWindow         = user32.NewProc("UpdateWindow")
@@ -156,11 +173,11 @@ type rect struct {
 }
 
 type paintStruct struct {
-	hdc        uintptr
-	fErase     int32
-	rcPaint    rect
-	fRestore   int32
-	fIncUpdate int32
+	hdc         uintptr
+	fErase      int32
+	rcPaint     rect
+	fRestore    int32
+	fIncUpdate  int32
 	rgbReserved [32]byte
 }
 

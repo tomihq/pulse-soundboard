@@ -20,6 +20,9 @@ struct BoardView {
     GtkWidget *drop_hint;
     GtkWidget *ghost_slot;
     GtkWidget *stop;
+    GtkWidget *pause;
+    int64_t focused_sound;
+    GtkWidget *restore_focus;
     GtkWidget *status;
     int wake;
     guint wake_source;
@@ -135,6 +138,12 @@ static gboolean key_pressed(GtkWidget *window, GdkEventKey *event, gpointer data
     if (view->capturing_hotkey) {
         return FALSE;
     }
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(view->window));
+    if (event->keyval == GDK_KEY_Tab || event->keyval == GDK_KEY_ISO_Left_Tab ||
+        event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter ||
+        (event->keyval == GDK_KEY_space && (GTK_IS_BUTTON(focus) || GTK_IS_FLOW_BOX_CHILD(focus)))) {
+        return FALSE;
+    }
     char buf[64];
     if (!shortcut_from_gdk_event(event, buf, sizeof(buf))) {
         return FALSE;
@@ -189,30 +198,16 @@ static void open_import(GtkButton *button, gpointer data) {
     gtk_widget_show_all(dialog);
 }
 
-static void set_shortcut_label(GtkWidget *button, const char *shortcut_label) {
-    char *label = (shortcut_label != NULL && *shortcut_label != '\0')
-        ? g_strdup(shortcut_label)
-        : g_strdup("Asignar tecla…");
-    gtk_button_set_label(GTK_BUTTON(button), label);
-    g_free(label);
-    g_object_set_data_full(G_OBJECT(button), "shortcut", g_strdup(shortcut_label ? shortcut_label : ""), g_free);
-}
-
 static void save_shortcut(GtkWidget *dialog, BoardView *view, const char *key) {
-    GtkWidget *button = g_object_get_data(G_OBJECT(dialog), "shortcut-button");
-    int64_t id = (intptr_t)g_object_get_data(G_OBJECT(button), "sound-id");
-    char *formatted = NULL;
-    char *error = boardGoBind(view->handle, id, (char *)key, &formatted);
+    int64_t id = (intptr_t)g_object_get_data(G_OBJECT(dialog), "sound-id");
+    char *error = boardGoBind(view->handle, id, (char *)key);
     if (error != NULL) {
         GtkWidget *feedback = g_object_get_data(G_OBJECT(dialog), "shortcut-feedback");
         gtk_label_set_text(GTK_LABEL(feedback), error);
         gtk_widget_show(feedback);
         free(error);
-        if (formatted) free(formatted);
         return;
     }
-    set_shortcut_label(button, formatted ? formatted : "");
-    if (formatted) free(formatted);
     gtk_widget_destroy(dialog);
 }
 
@@ -245,17 +240,15 @@ static void bind_response(GtkDialog *dialog, gint response, gpointer data) {
     }
 }
 
-static void open_bind(GtkButton *button, gpointer data) {
-    BoardView *view = data;
+void board_open_bind(BoardView *view, int64_t id, int has_key) {
     view->capturing_hotkey = TRUE;
     boardGoSetCapturing(view->handle, 1);
 
-    GtkWidget *dialog = gtk_dialog_new_with_buttons("Asignar atajo (LiveSplit)", GTK_WINDOW(view->window),
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("Asignar atajo", GTK_WINDOW(view->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         "Cancelar", GTK_RESPONSE_CANCEL, NULL);
     gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "bind-dialog");
-    const char *current = g_object_get_data(G_OBJECT(button), "shortcut");
-    if (current != NULL && *current != '\0') {
+    if (has_key) {
         gtk_dialog_add_button(GTK_DIALOG(dialog), "Quitar atajo", GTK_RESPONSE_REJECT);
     }
 
@@ -277,7 +270,7 @@ static void open_bind(GtkButton *button, gpointer data) {
     gtk_box_pack_start(GTK_BOX(content), capture_box, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), feedback, FALSE, FALSE, 0);
 
-    g_object_set_data(G_OBJECT(dialog), "shortcut-button", button);
+    g_object_set_data(G_OBJECT(dialog), "sound-id", (gpointer)(intptr_t)id);
     g_object_set_data(G_OBJECT(dialog), "shortcut-feedback", feedback);
     g_signal_connect(dialog, "key-press-event", G_CALLBACK(capture_shortcut), view);
     g_signal_connect(dialog, "response", G_CALLBACK(bind_response), view);
@@ -371,6 +364,116 @@ static void click_stop(GtkButton *button, gpointer data) {
     boardGoAction(view->handle, BOARD_STOP, 0);
 }
 
+static void click_pause(GtkButton *button, gpointer data) {
+    (void)button;
+    BoardView *view = data;
+    boardGoAction(view->handle, BOARD_PAUSE, 0);
+}
+
+static void edit_response(GtkDialog *dialog, gint response, gpointer data) {
+    BoardView *view = data;
+    if (response == GTK_RESPONSE_ACCEPT) {
+        int64_t id = (intptr_t)g_object_get_data(G_OBJECT(dialog), "sound-id");
+        GtkEntry *entry = g_object_get_data(G_OBJECT(dialog), "sound-name");
+        char *error = boardGoRename(view->handle, id, (char *)gtk_entry_get_text(entry));
+        if (error != NULL) {
+            GtkWidget *feedback = g_object_get_data(G_OBJECT(dialog), "edit-feedback");
+            gtk_label_set_text(GTK_LABEL(feedback), error);
+            free(error);
+            return;
+        }
+    }
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+}
+
+void board_open_edit(BoardView *view, int64_t id, const char *name, const char *details) {
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("Editar sonido", GTK_WINDOW(view->window),
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Cancelar", GTK_RESPONSE_CANCEL,
+        "Guardar cambios", GTK_RESPONSE_ACCEPT, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 470, -1);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "settings-dialog");
+    GtkWidget *save = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    gtk_style_context_add_class(gtk_widget_get_style_context(save), "primary");
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    gtk_container_set_border_width(GTK_CONTAINER(content), 20);
+    gtk_box_set_spacing(GTK_BOX(content), 10);
+    GtkWidget *label = gtk_label_new_with_mnemonic("_Nombre del sonido");
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    GtkWidget *entry = gtk_entry_new();
+    char *safe_name = g_utf8_make_valid(name, -1);
+    gtk_entry_set_text(GTK_ENTRY(entry), safe_name);
+    g_free(safe_name);
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
+    gtk_label_set_mnemonic_widget(GTK_LABEL(label), entry);
+    GtkWidget *metadata = gtk_label_new(details);
+    gtk_label_set_xalign(GTK_LABEL(metadata), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(metadata), "muted");
+    GtkWidget *error = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(error), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(error), TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(error), "error");
+    gtk_box_pack_start(GTK_BOX(content), label, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), entry, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), metadata, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), error, FALSE, FALSE, 0);
+    g_object_set_data(G_OBJECT(dialog), "sound-id", (gpointer)(intptr_t)id);
+    g_object_set_data(G_OBJECT(dialog), "sound-name", entry);
+    g_object_set_data(G_OBJECT(dialog), "edit-feedback", error);
+    g_signal_connect(dialog, "response", G_CALLBACK(edit_response), view);
+    g_signal_connect(dialog, "destroy", G_CALLBACK(bind_destroyed), view);
+    boardGoSetCapturing(view->handle, 1);
+    gtk_widget_show_all(dialog);
+    gtk_widget_grab_focus(entry);
+}
+
+static void open_volume(GtkButton *button, gpointer data) {
+    (void)button;
+    BoardView *view = data;
+    GtkWidget *dialog = gtk_dialog_new_with_buttons("Volumen", GTK_WINDOW(view->window),
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Cerrar", GTK_RESPONSE_CLOSE, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 490, 370);
+    gtk_style_context_add_class(gtk_widget_get_style_context(dialog), "settings-dialog");
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    gtk_container_set_border_width(GTK_CONTAINER(content), 20);
+    gtk_box_set_spacing(GTK_BOX(content), 12);
+    GtkWidget *title = gtk_label_new("Volumen por sonido");
+    gtk_label_set_xalign(GTK_LABEL(title), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(title), "section-title");
+    gtk_box_pack_start(GTK_BOX(content), title, FALSE, FALSE, 0);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    GtkWidget *list = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
+    GtkWidget *empty = gtk_label_new("Todavía no hay sonidos.");
+    gtk_widget_show(empty);
+    gtk_list_box_set_placeholder(GTK_LIST_BOX(list), empty);
+    boardGoVolumeRows(view->handle, list);
+    gtk_container_add(GTK_CONTAINER(scroll), list);
+    gtk_box_pack_start(GTK_BOX(content), scroll, TRUE, TRUE, 0);
+    g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_widget_show_all(dialog);
+}
+
+void board_add_volume_row(GtkWidget *list, const char *name, const char *level, double fraction) {
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_style_context_add_class(gtk_widget_get_style_context(row), "volume-row");
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    char *safe_name = g_utf8_make_valid(name, -1);
+    GtkWidget *title = gtk_label_new(safe_name);
+    g_free(safe_name);
+    gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+    gtk_label_set_xalign(GTK_LABEL(title), 0);
+    GtkWidget *value = gtk_label_new(level);
+    gtk_box_pack_start(GTK_BOX(header), title, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(header), value, FALSE, FALSE, 0);
+    GtkWidget *meter = gtk_progress_bar_new();
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(meter), fraction);
+    gtk_box_pack_start(GTK_BOX(row), header, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), meter, FALSE, FALSE, 0);
+    gtk_list_box_insert(GTK_LIST_BOX(list), row, -1);
+}
+
 static void settings_changed(GtkWidget *widget, gpointer data) {
     (void)widget;
     BoardView *view = data;
@@ -427,11 +530,32 @@ static void open_settings(GtkButton *button, gpointer data) {
     gtk_container_set_border_width(GTK_CONTAINER(content), 18);
     gtk_box_set_spacing(GTK_BOX(content), 12);
 
+    GtkWidget *tabs = gtk_notebook_new();
+    gtk_box_pack_start(GTK_BOX(content), tabs, TRUE, TRUE, 0);
+    GtkWidget *general = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    GtkWidget *playback = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    GtkWidget *hotkeys = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_container_set_border_width(GTK_CONTAINER(general), 14);
+    gtk_container_set_border_width(GTK_CONTAINER(playback), 14);
+    gtk_container_set_border_width(GTK_CONTAINER(hotkeys), 14);
+    gtk_notebook_append_page(GTK_NOTEBOOK(tabs), general, gtk_label_new("General"));
+    gtk_notebook_append_page(GTK_NOTEBOOK(tabs), playback, gtk_label_new("Reproducción"));
+    gtk_notebook_append_page(GTK_NOTEBOOK(tabs), hotkeys, gtk_label_new("Atajos"));
+    GtkWidget *policy_title = gtk_label_new("Al disparar un sonido");
+    gtk_label_set_xalign(GTK_LABEL(policy_title), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(policy_title), "section-title");
+    gtk_box_pack_start(GTK_BOX(playback), policy_title, FALSE, FALSE, 0);
+    char *policy = boardGoPlaybackPolicy();
+    GtkWidget *policy_label = gtk_label_new(policy);
+    free(policy);
+    gtk_label_set_xalign(GTK_LABEL(policy_label), 0);
+    gtk_box_pack_start(GTK_BOX(playback), policy_label, FALSE, FALSE, 0);
+
     /* Hotkeys globales */
     GtkWidget *hk_title = gtk_label_new("Atajos globales (minimizado / segundo plano)");
     gtk_label_set_xalign(GTK_LABEL(hk_title), 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(hk_title), "section-title");
-    gtk_box_pack_start(GTK_BOX(content), hk_title, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hotkeys), hk_title, FALSE, FALSE, 0);
 
     GtkWidget *sw_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     GtkWidget *sw_lbl = gtk_label_new("Escuchar teclas con la ventana minimizada");
@@ -440,7 +564,7 @@ static void open_settings(GtkButton *button, gpointer data) {
     gtk_switch_set_active(GTK_SWITCH(sw), view->global_enabled);
     gtk_box_pack_start(GTK_BOX(sw_row), sw_lbl, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(sw_row), sw, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), sw_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hotkeys), sw_row, FALSE, FALSE, 0);
 
     GtkWidget *be_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     GtkWidget *be_lbl = gtk_label_new("Backend de entrada");
@@ -448,13 +572,13 @@ static void open_settings(GtkButton *button, gpointer data) {
     GtkWidget *be_combo = gtk_combo_box_text_new();
     gtk_box_pack_start(GTK_BOX(be_row), be_lbl, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(be_row), be_combo, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), be_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hotkeys), be_row, FALSE, FALSE, 0);
 
     GtkWidget *st_lbl = gtk_label_new(view->backend_status ? view->backend_status : "Inactivo");
     gtk_label_set_xalign(GTK_LABEL(st_lbl), 0);
     gtk_label_set_line_wrap(GTK_LABEL(st_lbl), TRUE);
     gtk_style_context_add_class(gtk_widget_get_style_context(st_lbl), "muted");
-    gtk_box_pack_start(GTK_BOX(content), st_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hotkeys), st_lbl, FALSE, FALSE, 0);
 
     GtkWidget *diag_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     GtkWidget *diag_title = gtk_label_new("Última tecla global detectada:");
@@ -463,16 +587,16 @@ static void open_settings(GtkButton *button, gpointer data) {
     gtk_style_context_add_class(gtk_widget_get_style_context(diag_val), "diag-key");
     gtk_box_pack_start(GTK_BOX(diag_row), diag_title, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(diag_row), diag_val, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), diag_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hotkeys), diag_row, FALSE, FALSE, 0);
 
     /* Orden */
     GtkWidget *ord_title = gtk_label_new("Orden de los sonidos");
     gtk_label_set_xalign(GTK_LABEL(ord_title), 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(ord_title), "section-title");
-    gtk_box_pack_start(GTK_BOX(content), ord_title, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(general), ord_title, FALSE, FALSE, 0);
 
     GtkWidget *ord_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    GtkWidget *ord_lbl = gtk_label_new("Criterio (o usá ← / → en cada tarjeta)");
+    GtkWidget *ord_lbl = gtk_label_new("Criterio");
     gtk_label_set_xalign(GTK_LABEL(ord_lbl), 0);
     GtkWidget *ord_combo = gtk_combo_box_text_new();
     boardGoPopulateSettings(GTK_COMBO_BOX_TEXT(ord_combo), GTK_COMBO_BOX_TEXT(be_combo));
@@ -480,13 +604,13 @@ static void open_settings(GtkButton *button, gpointer data) {
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(ord_combo), view->sort_mode ? view->sort_mode : "manual");
     gtk_box_pack_start(GTK_BOX(ord_row), ord_lbl, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(ord_row), ord_combo, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), ord_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(general), ord_row, FALSE, FALSE, 0);
 
     /* Assets */
     GtkWidget *as_title = gtk_label_new("Carpeta de audios (copia interna)");
     gtk_label_set_xalign(GTK_LABEL(as_title), 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(as_title), "section-title");
-    gtk_box_pack_start(GTK_BOX(content), as_title, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(general), as_title, FALSE, FALSE, 0);
 
     GtkWidget *as_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     GtkWidget *as_path = gtk_label_new(view->assets_dir ? view->assets_dir : "");
@@ -498,7 +622,7 @@ static void open_settings(GtkButton *button, gpointer data) {
     g_signal_connect(as_btn, "clicked", G_CALLBACK(click_open_assets), view);
     gtk_box_pack_start(GTK_BOX(as_row), as_path, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(as_row), as_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), as_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(general), as_row, FALSE, FALSE, 0);
 
     /* Acerca de / versión */
     GtkWidget *about_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
@@ -512,7 +636,7 @@ static void open_settings(GtkButton *button, gpointer data) {
         "GitHub (@tomihq)");
     gtk_box_pack_start(GTK_BOX(about_row), ver_lbl, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(about_row), gh_link, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(content), about_row, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(general), about_row, FALSE, FALSE, 0);
 
     view->settings_dialog = dialog;
     view->settings_status_label = st_lbl;
@@ -563,7 +687,7 @@ BoardView *board_new(uintptr_t handle) {
     view->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(view->window), "Pulse Soundboard");
     gtk_window_set_default_size(GTK_WINDOW(view->window), 860, 520);
-    gtk_widget_set_size_request(view->window, 400, 320);
+    gtk_widget_set_size_request(view->window, 490, 320);
     gtk_window_set_icon_name(GTK_WINDOW(view->window), "audio-x-generic");
     gtk_style_context_add_class(gtk_widget_get_style_context(view->window), "soundboard");
 
@@ -584,12 +708,19 @@ BoardView *board_new(uintptr_t handle) {
     GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *add = gtk_button_new_with_label("Importar audio…");
     gtk_style_context_add_class(gtk_widget_get_style_context(add), "primary");
-    view->stop = gtk_button_new_with_label("Detener");
+    view->stop = gtk_button_new_with_label("Detener todo");
+    view->pause = gtk_button_new_with_label("Pausar");
+    GtkWidget *volume = gtk_button_new_with_label("Volumen");
+    gtk_widget_set_sensitive(view->pause, FALSE);
+    g_signal_connect(view->pause, "clicked", G_CALLBACK(click_pause), view);
+    g_signal_connect(volume, "clicked", G_CALLBACK(open_volume), view);
     gtk_widget_set_sensitive(view->stop, FALSE);
     g_signal_connect(add, "clicked", G_CALLBACK(open_import), view);
     g_signal_connect(view->stop, "clicked", G_CALLBACK(click_stop), view);
     gtk_box_pack_start(GTK_BOX(toolbar), add, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(toolbar), view->stop, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(toolbar), view->pause, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(toolbar), volume, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), toolbar, FALSE, FALSE, 0);
 
     view->stack = gtk_stack_new();
@@ -662,6 +793,10 @@ BoardView *board_new(uintptr_t handle) {
     return view;
 }
 
+int board_has_focus(BoardView *view) {
+    return gtk_window_is_active(GTK_WINDOW(view->window));
+}
+
 void board_run(BoardView *view) {
     gtk_widget_show(view->window);
     gtk_main();
@@ -699,6 +834,16 @@ void board_notify(BoardView *view) {
 }
 
 void board_clear_slots(BoardView *view) {
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(view->window));
+    view->focused_sound = 0;
+    view->restore_focus = NULL;
+    for (; focus; focus = gtk_widget_get_parent(focus)) {
+        gpointer id = g_object_get_data(G_OBJECT(focus), "sound-id");
+        if (id) {
+            view->focused_sound = (intptr_t)id;
+            break;
+        }
+    }
     GList *children = gtk_container_get_children(GTK_CONTAINER(view->slots));
     for (GList *item = children; item != NULL; item = item->next) {
         GtkWidget *child = GTK_WIDGET(item->data);
@@ -709,69 +854,85 @@ void board_clear_slots(BoardView *view) {
     g_list_free(children);
 }
 
-void board_add_slot(BoardView *view, int64_t id, const char *name, const char *shortcut_label) {
-    GtkWidget *slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_size_request(slot, 165, -1);
+static gboolean show_clip_menu(GtkWidget *tile, GdkEventButton *event, gpointer data) {
+    (void)tile;
+    if (!gdk_event_triggers_context_menu((GdkEvent *)event)) return FALSE;
+    gtk_menu_popup_at_pointer(GTK_MENU(data), (GdkEvent *)event);
+    return TRUE;
+}
+
+static void clip_menu_action(GtkMenuItem *item, gpointer data) {
+    BoardView *view = data;
+    int64_t id = (intptr_t)g_object_get_data(G_OBJECT(item), "sound-id");
+    int action = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(item), "clip-action"));
+    boardGoClipAction(view->handle, id, action);
+}
+
+void board_add_clip_action(BoardView *view, GtkWidget *menu, int64_t id, int action, const char *label, int enabled) {
+    GtkWidget *item = gtk_menu_item_new_with_label(label);
+    g_object_set_data(G_OBJECT(item), "sound-id", (gpointer)(intptr_t)id);
+    g_object_set_data(G_OBJECT(item), "clip-action", GINT_TO_POINTER(action));
+    gtk_widget_set_sensitive(item, enabled);
+    g_signal_connect(item, "activate", G_CALLBACK(clip_menu_action), view);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    gtk_widget_show(item);
+}
+
+GtkWidget *board_add_slot(BoardView *view, int64_t id, const char *name, const char *shortcut_label) {
+    GtkWidget *slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_set_size_request(slot, 164, 110);
     gtk_style_context_add_class(gtk_widget_get_style_context(slot), "slot");
     g_object_set_data(G_OBJECT(slot), "sound-id", (gpointer)(intptr_t)id);
 
-    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+    GtkWidget *key = gtk_label_new(*shortcut_label ? shortcut_label : "Sin atajo");
+    gtk_style_context_add_class(gtk_widget_get_style_context(key), "key-badge");
+    GtkWidget *menu = gtk_menu_new();
+    GtkWidget *options = gtk_menu_button_new();
+    gtk_button_set_label(GTK_BUTTON(options), "⋯");
+    gtk_widget_set_tooltip_text(options, "Opciones del sonido");
+    atk_object_set_name(gtk_widget_get_accessible(options), "Opciones del sonido");
+    gtk_style_context_add_class(gtk_widget_get_style_context(options), "mini");
+    gtk_menu_button_set_popup(GTK_MENU_BUTTON(options), menu);
+    gtk_box_pack_start(GTK_BOX(top), key, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(top), options, FALSE, FALSE, 0);
+
     char *safe_name = g_utf8_make_valid(name, -1);
-    GtkWidget *title = gtk_label_new(safe_name);
+    GtkWidget *play = gtk_button_new_with_label(safe_name);
+    GtkWidget *title = gtk_bin_get_child(GTK_BIN(play));
     gtk_label_set_xalign(GTK_LABEL(title), 0);
     gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_tooltip_text(title, safe_name);
-    gtk_style_context_add_class(gtk_widget_get_style_context(title), "slot-title");
+    char *play_label = g_strdup_printf("Reproducir %s", safe_name);
+    atk_object_set_name(gtk_widget_get_accessible(play), play_label);
+    gtk_widget_set_tooltip_text(play, play_label);
+    g_free(play_label);
     g_free(safe_name);
-
-    GtkWidget *left_btn = gtk_button_new_with_label("←");
-    gtk_style_context_add_class(gtk_widget_get_style_context(left_btn), "mini");
-    g_object_set_data(G_OBJECT(left_btn), "board-action", (gpointer)(intptr_t)BOARD_MOVE_LEFT);
-    g_object_set_data(G_OBJECT(left_btn), "sound-id", (gpointer)(intptr_t)id);
-    g_signal_connect(left_btn, "clicked", G_CALLBACK(click_action), view);
-
-    GtkWidget *right_btn = gtk_button_new_with_label("→");
-    gtk_style_context_add_class(gtk_widget_get_style_context(right_btn), "mini");
-    g_object_set_data(G_OBJECT(right_btn), "board-action", (gpointer)(intptr_t)BOARD_MOVE_RIGHT);
-    g_object_set_data(G_OBJECT(right_btn), "sound-id", (gpointer)(intptr_t)id);
-    g_signal_connect(right_btn, "clicked", G_CALLBACK(click_action), view);
-
-    GtkWidget *del_btn = gtk_button_new_with_label("×");
-    gtk_style_context_add_class(gtk_widget_get_style_context(del_btn), "mini");
-    g_object_set_data(G_OBJECT(del_btn), "board-action", (gpointer)(intptr_t)BOARD_REMOVE);
-    g_object_set_data(G_OBJECT(del_btn), "sound-id", (gpointer)(intptr_t)id);
-    g_signal_connect(del_btn, "clicked", G_CALLBACK(click_action), view);
-
-    gtk_box_pack_start(GTK_BOX(top), title, TRUE, TRUE, 0);
-    gtk_box_pack_start(GTK_BOX(top), left_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(top), right_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(top), del_btn, FALSE, FALSE, 0);
-
-    GtkWidget *play = gtk_button_new_with_label("Reproducir");
+    gtk_style_context_add_class(gtk_widget_get_style_context(play), "clip-trigger");
     g_object_set_data(G_OBJECT(play), "board-action", (gpointer)(intptr_t)BOARD_PLAY);
     g_object_set_data(G_OBJECT(play), "sound-id", (gpointer)(intptr_t)id);
     g_signal_connect(play, "clicked", G_CALLBACK(click_action), view);
+    g_signal_connect_object(play, "button-press-event", G_CALLBACK(show_clip_menu), menu, 0);
 
-    GtkWidget *key = gtk_button_new();
-    g_object_set_data(G_OBJECT(key), "sound-id", (gpointer)(intptr_t)id);
-    set_shortcut_label(key, shortcut_label);
-    g_signal_connect(key, "clicked", G_CALLBACK(open_bind), view);
-
+    GtkWidget *state = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(state), 0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(state), "clip-state");
+    g_object_set_data(G_OBJECT(slot), "clip-state", state);
     gtk_box_pack_start(GTK_BOX(slot), top, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(slot), play, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(slot), key, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(slot), play, TRUE, TRUE, 0);
+    gtk_box_pack_end(GTK_BOX(slot), state, FALSE, FALSE, 0);
 
-    /* Insert right before the trailing ghost_slot */
     GList *children = gtk_container_get_children(GTK_CONTAINER(view->slots));
     gint pos = (gint)g_list_length(children) - 1;
     g_list_free(children);
-    if (pos < 0) pos = 0;
-    gtk_flow_box_insert(GTK_FLOW_BOX(view->slots), slot, pos);
+    gtk_flow_box_insert(GTK_FLOW_BOX(view->slots), slot, MAX(pos, 0));
     gtk_widget_show_all(gtk_widget_get_parent(slot));
+    if (id == view->focused_sound) view->restore_focus = play;
+    return menu;
 }
 
 void board_show_slots(BoardView *view, int has_slots) {
     gtk_stack_set_visible_child_name(GTK_STACK(view->stack), has_slots ? "slots" : "empty");
+    if (view->restore_focus) gtk_widget_grab_focus(view->restore_focus);
 }
 
 static gboolean scroll_to_last(gpointer data) {
@@ -788,7 +949,7 @@ void board_scroll_to_last(BoardView *view) {
     }
 }
 
-void board_status(BoardView *view, int64_t active, const char *message, int is_error) {
+void board_status(BoardView *view, const char *message, int is_error) {
     char *safe_message = g_utf8_make_valid(message, -1);
     gtk_label_set_text(GTK_LABEL(view->status), safe_message);
     gtk_widget_set_tooltip_text(view->status, safe_message);
@@ -799,7 +960,12 @@ void board_status(BoardView *view, int64_t active, const char *message, int is_e
     } else {
         gtk_style_context_remove_class(style, "error");
     }
-    gtk_widget_set_sensitive(view->stop, active != 0);
+}
+
+void board_transport(BoardView *view, int64_t active, int can_pause, int can_stop, int paused, const char *pause_label, const char *badge) {
+    gtk_widget_set_sensitive(view->stop, can_stop);
+    gtk_widget_set_sensitive(view->pause, can_pause);
+    gtk_button_set_label(GTK_BUTTON(view->pause), pause_label);
     GList *children = gtk_container_get_children(GTK_CONTAINER(view->slots));
     for (GList *item = children; item != NULL; item = item->next) {
         GtkWidget *fb_child = GTK_WIDGET(item->data);
@@ -807,10 +973,12 @@ void board_status(BoardView *view, int64_t active, const char *message, int is_e
         GtkWidget *slot = gtk_bin_get_child(GTK_BIN(fb_child));
         int64_t id = (intptr_t)g_object_get_data(G_OBJECT(slot), "sound-id");
         GtkStyleContext *slot_style = gtk_widget_get_style_context(slot);
+        gtk_style_context_remove_class(slot_style, "playing");
+        gtk_style_context_remove_class(slot_style, "paused");
+        GtkWidget *label = g_object_get_data(G_OBJECT(slot), "clip-state");
+        gtk_label_set_text(GTK_LABEL(label), id == active ? badge : "");
         if (id == active) {
-            gtk_style_context_add_class(slot_style, "playing");
-        } else {
-            gtk_style_context_remove_class(slot_style, "playing");
+            gtk_style_context_add_class(slot_style, paused ? "paused" : "playing");
         }
     }
     g_list_free(children);

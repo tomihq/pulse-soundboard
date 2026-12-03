@@ -12,15 +12,22 @@ type renderStream interface {
 	write([]float32) error
 	start() error
 	stop() error
+	pause() error
 }
 
 type player struct {
 	stream  renderStream
 	cursor  playback.Cursor
 	running bool
+	paused  bool
 }
 
 func (p *player) play() error {
+	if p.paused {
+		if err := p.stop(); err != nil {
+			return err
+		}
+	}
 	p.cursor.Rewind()
 	if p.running {
 		return nil
@@ -33,6 +40,25 @@ func (p *player) play() error {
 	}
 	p.running = true
 	return nil
+}
+
+func (p *player) setPaused(paused bool) error {
+	if !p.running && !p.paused {
+		return errors.New("audio stream has ended")
+	}
+	if paused == p.paused {
+		return nil
+	}
+	var err error
+	if paused {
+		err = p.stream.pause()
+	} else {
+		err = p.stream.start()
+	}
+	if err == nil {
+		p.running, p.paused = !paused, paused
+	}
+	return err
 }
 
 func (p *player) onRenderEvent() error {
@@ -59,12 +85,12 @@ func (p *player) fill(frames uint32) error {
 }
 
 func (p *player) stop() error {
-	if !p.running {
+	if !p.running && !p.paused {
 		return nil
 	}
 	if err := p.stream.stop(); err != nil {
 		return err
 	}
-	p.running = false
+	p.running, p.paused = false, false
 	return nil
 }

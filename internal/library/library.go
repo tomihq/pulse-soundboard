@@ -181,6 +181,16 @@ func (l *Library) Update(sound Sound) error {
 	return err
 }
 
+// Rename changes a sound's display name while keeping its imported audio.
+func (l *Library) Rename(id int, name string) (Sound, error) {
+	sound, ok := l.Find(id)
+	if !ok {
+		return Sound{}, fmt.Errorf("sound %d not found", id)
+	}
+	sound.Name = strings.TrimSpace(name)
+	return l.update(sound)
+}
+
 // AssignShortcut assigns or clears a key and returns the updated sound.
 func (l *Library) AssignShortcut(id int, key string) (Sound, error) {
 	sound, ok := l.Find(id)

@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,9 +34,9 @@ func TestPlaybackReplacesRunsAndStopsRemovedSound(t *testing.T) {
 
 	var completed []func(error)
 	var stopped []string
-	output := func(_ context.Context, path string, _ int, done func(error)) (func(), error) {
+	output := func(_ context.Context, path string, _ int, done func(error)) (Output, error) {
 		completed = append(completed, done)
-		return func() { stopped = append(stopped, path) }, nil
+		return Output{Stop: func() { stopped = append(stopped, path) }}, nil
 	}
 	player := NewPlayback(context.Background(), lib, output, func() {})
 	defer player.Stop()
@@ -57,5 +58,53 @@ func TestPlaybackReplacesRunsAndStopsRemovedSound(t *testing.T) {
 	}
 	if len(stopped) != 2 || stopped[1] != lib.Path(second) || player.ActiveID() != 0 {
 		t.Fatalf("after removing the active sound, stopped = %v, active = %d", stopped, player.ActiveID())
+	}
+}
+
+func TestPauseResumeAndStopTransitions(t *testing.T) {
+	player := NewPlayback(context.Background(), nil, nil, func() {})
+	if err := player.TogglePause(); err == nil {
+		t.Fatal("pausing an idle board should fail")
+	}
+	sound := library.Sound{ID: 5}
+	var stopped, paused bool
+	var completion func(error)
+	var nextError error
+	if err := player.Start(sound, func(done func(error)) (Output, error) {
+		completion = done
+		return Output{
+			Stop: func() { stopped = true },
+			SetPaused: func(value bool) error {
+				if nextError != nil {
+					return nextError
+				}
+				paused = value
+				return nil
+			},
+		}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := player.State(); got != (PlaybackState{ActiveID: sound.ID, CanPause: true}) {
+		t.Fatalf("playing state = %+v", got)
+	}
+	if err := player.TogglePause(); err != nil || !paused || !player.State().Paused {
+		t.Fatalf("pause = %v, state = %+v, output paused = %v", err, player.State(), paused)
+	}
+	nextError = errors.New("output busy")
+	if err := player.TogglePause(); !errors.Is(err, nextError) || !player.State().Paused {
+		t.Fatalf("a rejected resume changed the state: %v, %+v", err, player.State())
+	}
+	nextError = nil
+	if err := player.TogglePause(); err != nil || paused || player.State().Paused {
+		t.Fatalf("resume = %v, state = %+v, output paused = %v", err, player.State(), paused)
+	}
+	if err := player.TogglePause(); err != nil {
+		t.Fatal(err)
+	}
+	player.Stop()
+	completion(nil)
+	if _, _, finished := player.Finished(); !stopped || finished || player.State() != (PlaybackState{}) {
+		t.Fatalf("stopping a paused run = stopped %v, finished %v, state %+v", stopped, finished, player.State())
 	}
 }

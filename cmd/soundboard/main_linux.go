@@ -136,7 +136,7 @@ quit                 Close the soundboard
 		c.playback.Stop()
 	case "play":
 		if rest == "" {
-			return c.playback.Start(library.Sound{}, func(done func(error)) (func(), error) {
+			return c.playback.Start(library.Sound{}, func(done func(error)) (board.Output, error) {
 				return c.player.StartTone(c.ctx, done)
 			})
 		}

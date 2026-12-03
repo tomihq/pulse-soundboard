@@ -35,6 +35,8 @@ func (s *testStream) stop() error {
 	return nil
 }
 
+func (s *testStream) pause() error { return nil }
+
 func TestPlayerDrainsBeforeStoppingAndCanRestart(t *testing.T) {
 	s := &testStream{}
 	clip, err := playback.NewClip([]float32{1, 1, 2, 2, 3, 3})
@@ -122,5 +124,24 @@ func TestRenderPathAllocations(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Fatalf("rendering allocated %.2f times per event", allocs)
+	}
+}
+
+func TestPausePreservesQueuedAudioAndResumeRestartsDevice(t *testing.T) {
+	clip, err := playback.NewClip(make([]float32, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &testStream{}
+	p := player{stream: stream, cursor: clip.Cursor()}
+	if err := p.play(); err != nil {
+		t.Fatal(err)
+	}
+	queued := stream.queued
+	if err := p.setPaused(true); err != nil || !p.paused || p.running || stream.queued != queued {
+		t.Fatalf("pause changed the buffer: %+v, %+v, %v", p, stream, err)
+	}
+	if err := p.setPaused(false); err != nil || p.paused || !p.running || stream.starts != 2 || stream.queued != queued {
+		t.Fatalf("resume changed the buffer: %+v, %+v, %v", p, stream, err)
 	}
 }

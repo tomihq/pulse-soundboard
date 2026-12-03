@@ -134,22 +134,51 @@ func startError(err error) error {
 func (b *board) showSounds() {
 	C.board_clear_slots(b.view)
 	sounds := b.library.Sounds()
-	for _, sound := range sounds {
-		b.addSlot(sound)
+	for index, sound := range sounds {
+		b.addSlot(sound, index, len(sounds))
 	}
 	var hasSlots C.int
 	if len(sounds) > 0 {
 		hasSlots = 1
 	}
 	C.board_show_slots(b.view, hasSlots)
+	b.syncTransport()
 }
 
-func (b *board) addSlot(sound library.Sound) {
+func (b *board) addSlot(sound library.Sound, index, count int) {
 	name := C.CString(sound.Name)
 	shortcut := C.CString(library.FormatKey(sound.Key))
-	C.board_add_slot(b.view, C.int64_t(sound.ID), name, shortcut)
+	menu := C.board_add_slot(b.view, C.int64_t(sound.ID), name, shortcut)
 	C.free(unsafe.Pointer(name))
 	C.free(unsafe.Pointer(shortcut))
+	for _, item := range boardview.ClipMenu(index, count) {
+		label := C.CString(item.Label)
+		var enabled C.int
+		if item.Enabled {
+			enabled = 1
+		}
+		C.board_add_clip_action(b.view, menu, C.int64_t(sound.ID), C.int(item.Action), label, enabled)
+		C.free(unsafe.Pointer(label))
+	}
+}
+
+func (b *board) syncTransport() {
+	state := b.playback.State()
+	controls := boardview.Transport(state)
+	var canPause, canStop, paused C.int
+	if controls.PauseEnabled {
+		canPause = 1
+	}
+	if controls.StopEnabled {
+		canStop = 1
+	}
+	if state.Paused {
+		paused = 1
+	}
+	label, badge := C.CString(controls.PauseLabel), C.CString(controls.Badge)
+	C.board_transport(b.view, C.int64_t(controls.ActiveID), canPause, canStop, paused, label, badge)
+	C.free(unsafe.Pointer(label))
+	C.free(unsafe.Pointer(badge))
 }
 
 func (b *board) status(message string, err error) {
@@ -158,8 +187,9 @@ func (b *board) status(message string, err error) {
 		isError = 1
 	}
 	text := C.CString(boardview.Message(message, err))
-	C.board_status(b.view, C.int64_t(b.playback.ActiveID()), text, isError)
+	C.board_status(b.view, text, isError)
 	C.free(unsafe.Pointer(text))
+	b.syncTransport()
 }
 
 func (b *board) pushSettingsToView() {
@@ -316,15 +346,15 @@ func boardGoImport(handle C.uintptr_t, paths **C.char, count C.size_t) C.int {
 }
 
 //export boardGoBind
-func boardGoBind(handle C.uintptr_t, id C.int64_t, key *C.char, outFormatted **C.char) *C.char {
+func boardGoBind(handle C.uintptr_t, id C.int64_t, key *C.char) *C.char {
 	b := cgo.Handle(handle).Value().(*board)
 	sound, err := b.library.AssignShortcut(int(id), C.GoString(key))
 	if err != nil {
 		return C.CString(boardview.ShortcutError(err))
 	}
 	b.syncBackendShortcuts()
+	b.showSounds()
 	b.status(boardview.ShortcutMessage(sound), nil)
-	*outFormatted = C.CString(library.FormatKey(sound.Key))
 	return nil
 }
 
@@ -386,7 +416,47 @@ func boardGoAction(handle C.uintptr_t, action C.int, id C.int64_t) {
 	case C.BOARD_STOP:
 		b.playback.Stop()
 		b.status("Detenido", nil)
-	case C.BOARD_REMOVE:
+	case C.BOARD_PAUSE:
+		err := b.playback.TogglePause()
+		b.status(boardview.PauseMessage(b.playback.State(), err), err)
+	case C.BOARD_OPEN_ASSETS:
+		if err := exec.Command("xdg-open", b.library.SoundsDir()).Start(); err != nil {
+			b.status("No se pudo abrir la carpeta", err)
+		}
+	}
+}
+
+//export boardGoClipAction
+func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
+	b := cgo.Handle(handle).Value().(*board)
+	action := boardview.ClipAction(command)
+	switch action {
+	case boardview.EditClip, boardview.BindClip:
+		sound, found := b.library.Find(int(id))
+		if !found {
+			return
+		}
+		if action == boardview.BindClip {
+			var hasKey C.int
+			if sound.Key != "" {
+				hasKey = 1
+			}
+			C.board_open_bind(b.view, id, hasKey)
+		} else {
+			name := C.CString(sound.Name)
+			info := C.CString(boardview.EditorDetails(sound))
+			C.board_open_edit(b.view, id, name, info)
+			C.free(unsafe.Pointer(name))
+			C.free(unsafe.Pointer(info))
+		}
+	case boardview.MoveClipEarlier, boardview.MoveClipLater:
+		if err := b.library.Move(int(id), action.Direction()); err != nil {
+			b.status("No se pudo mover el sonido", err)
+			return
+		}
+		b.showSounds()
+		b.pushSettingsToView()
+	case boardview.RemoveClip:
 		if err := b.playback.Remove(int(id)); err != nil {
 			b.status("No se pudo eliminar", err)
 			return
@@ -394,19 +464,33 @@ func boardGoAction(handle C.uintptr_t, action C.int, id C.int64_t) {
 		b.showSounds()
 		b.syncBackendShortcuts()
 		b.status("Sonido eliminado", nil)
-	case C.BOARD_MOVE_LEFT, C.BOARD_MOVE_RIGHT:
-		direction := -1
-		if action == C.BOARD_MOVE_RIGHT {
-			direction = 1
-		}
-		if err := b.library.Move(int(id), direction); err != nil {
-			b.status("No se pudo mover el sonido", err)
-			return
-		}
-		b.showSounds()
-		b.pushSettingsToView()
-	case C.BOARD_OPEN_ASSETS:
-		_ = exec.Command("xdg-open", b.library.SoundsDir()).Start()
+	}
+}
+
+//export boardGoRename
+func boardGoRename(handle C.uintptr_t, id C.int64_t, name *C.char) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	sound, err := b.library.Rename(int(id), C.GoString(name))
+	if err != nil {
+		return C.CString(boardview.Message("No se pudo guardar", err))
+	}
+	b.showSounds()
+	b.syncBackendShortcuts()
+	b.status("Cambios guardados: "+sound.Name, nil)
+	return nil
+}
+
+//export boardGoPlaybackPolicy
+func boardGoPlaybackPolicy() *C.char { return C.CString(boardview.PlaybackPolicy) }
+
+//export boardGoVolumeRows
+func boardGoVolumeRows(handle C.uintptr_t, list *C.GtkWidget) {
+	b := cgo.Handle(handle).Value().(*board)
+	for _, sound := range b.library.Sounds() {
+		name, level := C.CString(sound.Name), C.CString(boardview.VolumeLabel(sound))
+		C.board_add_volume_row(list, name, level, C.double(float64(sound.Volume)/100))
+		C.free(unsafe.Pointer(name))
+		C.free(unsafe.Pointer(level))
 	}
 }
 
@@ -448,7 +532,8 @@ func boardGoWake(handle C.uintptr_t) {
 				C.board_set_last_key(b.view, cLbl)
 				C.free(unsafe.Pointer(cLbl))
 			}
-			if !b.capturing {
+			// The Wayland portal can deliver a shortcut without a window key event.
+			if !b.capturing && (ev.Backend == "portal" || C.board_has_focus(b.view) == 0) {
 				b.playShortcut(ev.Shortcut)
 			}
 		default:

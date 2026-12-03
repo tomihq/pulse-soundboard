@@ -11,8 +11,10 @@ import (
 )
 
 type command struct {
-	play      bool
-	requested time.Time
+	play        bool
+	paused      bool
+	pauseResult chan error
+	requested   time.Time
 }
 
 type counters struct {
@@ -34,6 +36,7 @@ type Worker struct {
 	commands chan command
 	quit     chan struct{}
 	done     chan error
+	exited   chan struct{}
 	stats    *counters
 }
 
@@ -58,6 +61,7 @@ func startWorker(clip playback.Clip, diagnostics bool, onFailure func(error), on
 		commands: make(chan command, 16),
 		quit:     make(chan struct{}),
 		done:     make(chan error, 1),
+		exited:   make(chan struct{}),
 	}
 	if diagnostics {
 		w.stats = &counters{}
@@ -65,6 +69,7 @@ func startWorker(clip playback.Clip, diagnostics bool, onFailure func(error), on
 
 	ready := make(chan struct{})
 	go func() {
+		defer close(w.exited)
 		err := w.run(clip, ready, onDrain)
 		if err != nil && onFailure != nil {
 			select {
@@ -94,6 +99,23 @@ func (w *Worker) Play() (bool, error) {
 
 func (w *Worker) Stop() (bool, error) {
 	return w.send(command{})
+}
+
+func (w *Worker) SetPaused(paused bool) error {
+	result := make(chan error, 1)
+	accepted, err := w.send(command{paused: paused, pauseResult: result})
+	if err != nil {
+		return err
+	}
+	if !accepted {
+		return errors.New("audio command queue is full")
+	}
+	select {
+	case err := <-result:
+		return err
+	case <-w.exited:
+		return errors.New("audio worker has stopped")
+	}
 }
 
 func (w *Worker) send(cmd command) (bool, error) {
@@ -193,6 +215,10 @@ func (w *Worker) run(clip playback.Clip, ready chan<- struct{}, onDrain func()) 
 }
 
 func (w *Worker) apply(p *player, cmd command) error {
+	if cmd.pauseResult != nil {
+		cmd.pauseResult <- p.setPaused(cmd.paused)
+		return nil
+	}
 	wasRunning := p.running
 	if cmd.play {
 		if err := p.play(); err != nil {

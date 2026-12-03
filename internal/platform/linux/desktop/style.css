@@ -1,28 +1,28 @@
 window.soundboard {
-  background-color: #101012;
+  background-color: #0c0c0f;
   color: #f3f3f5;
 }
 .soundboard headerbar {
   background-image: none;
-  background-color: #17171b;
-  border-bottom: 1px solid #303038;
+  background-color: #14131a;
+  border-bottom: 1px solid #26242f;
 }
 .soundboard .empty {
   color: #ababba;
 }
 .soundboard .drop-zone {
-  border: 1px dashed #303038;
+  border: 1px dashed #26242f;
   border-radius: 9px;
   padding: 5px;
   transition: background-color 150ms ease, border-color 150ms ease;
 }
 .soundboard .drop-zone.drop-active {
-  background-color: #172138;
-  border-color: #81a9f8;
+  background-color: #211d36;
+  border-color: #a78bfa;
 }
 .soundboard .drop-hint {
-  background-color: #243e69;
-  border: 1px solid #81a9f8;
+  background-color: #312456;
+  border: 1px solid #a78bfa;
   border-radius: 8px;
   color: #f3f3f5;
   font-weight: 700;
@@ -30,7 +30,7 @@ window.soundboard {
 }
 .soundboard .ghost-slot {
   background-color: rgba(129, 169, 248, 0.12);
-  border: 2px dashed #81a9f8;
+  border: 2px dashed #a78bfa;
   border-radius: 9px;
   padding: 13px;
   color: #c8dbff;
@@ -38,14 +38,14 @@ window.soundboard {
   min-height: 112px;
 }
 .soundboard .slot {
-  background-color: #17171b;
-  border: 1px solid #303038;
+  background-color: #14131a;
+  border: 1px solid #26242f;
   border-radius: 9px;
   padding: 13px;
 }
 .soundboard .slot.playing {
-  background-color: #171e2b;
-  border-color: #81a9f8;
+  background-color: #211d36;
+  border-color: #a78bfa;
 }
 .soundboard .slot-title {
   font-weight: 700;
@@ -58,8 +58,8 @@ window.soundboard {
 }
 .soundboard button {
   background-image: none;
-  background-color: #222228;
-  border: 1px solid #363641;
+  background-color: #1b1924;
+  border: 1px solid #2f2d3a;
   border-radius: 6px;
   color: #f3f3f5;
   padding: 6px 10px;
@@ -67,27 +67,28 @@ window.soundboard {
   box-shadow: none;
 }
 .soundboard button:hover {
-  background-color: #303039;
+  background-color: #26233a;
 }
 .soundboard button:disabled {
   color: #9999a7;
 }
-.soundboard button.primary {
-  background-color: #eef0f6;
-  border-color: #eef0f6;
-  color: #15151a;
+.soundboard button.primary,
+.settings-dialog button.primary {
+  background-color: #6f5ccb;
+  border-color: #6f5ccb;
+  color: #ffffff;
   font-weight: 700;
 }
 .soundboard button.primary:hover {
-  background-color: #d7e4ff;
+  background-color: #806de0;
 }
 .soundboard .error,
 .bind-dialog .error {
   color: #ffacac;
 }
 .bind-dialog .capture-box {
-  background-color: #1b2232;
-  border: 1px solid #81a9f8;
+  background-color: #211d36;
+  border: 1px solid #a78bfa;
   border-radius: 8px;
   padding: 14px;
   font-weight: 700;
@@ -102,7 +103,7 @@ window.soundboard {
   font-size: 12px;
 }
 .settings-dialog .diag-key {
-  background-color: #171e2b;
+  background-color: #211d36;
   border: 1px solid #364766;
   border-radius: 6px;
   padding: 8px 12px;
@@ -118,11 +119,51 @@ window.soundboard {
   border: none;
   padding: 0 4px;
   min-height: 0;
-  color: #81a9f8;
+  color: #a78bfa;
   font-size: 11px;
 }
 .soundboard button.link:hover,
 .settings-dialog button.link:hover {
   text-decoration: underline;
   background: transparent;
+}
+
+.soundboard .slot.paused {
+  background-color: #211e2e;
+  border-color: #7666aa;
+}
+.soundboard .key-badge {
+  background-color: #1d1c25;
+  color: #c4bade;
+  border: 1px solid #2a2833;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.soundboard button.clip-trigger {
+  border-color: transparent;
+  background-color: transparent;
+  padding: 4px 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.soundboard button.clip-trigger:hover,
+.soundboard button.clip-trigger:focus {
+  border-color: #7666aa;
+  background-color: #211d36;
+}
+.soundboard .clip-state {
+  color: #bfadff;
+  font-size: 11px;
+}
+.settings-dialog .error {
+  color: #ffacac;
+}
+.settings-dialog .volume-row {
+  padding: 12px;
+  border-bottom: 1px solid #26242f;
+}
+.settings-dialog progressbar progress {
+  background-color: #a78bfa;
+  border-color: #a78bfa;
 }

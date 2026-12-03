@@ -169,3 +169,39 @@ func TestShortcutConflictReportsTheExistingOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestRenamePersistsMetadataAndPreservesTheAudio(t *testing.T) {
+	dir := t.TempDir()
+	lib, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "Original.wav")
+	if err := os.WriteFile(source, []byte("sound"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sound, err := lib.Add(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Rename(sound.ID, " "); err == nil {
+		t.Fatal("a blank name was accepted")
+	}
+	if unchanged, _ := lib.Find(sound.ID); unchanged != sound {
+		t.Fatalf("invalid draft changed the saved sound: %+v", unchanged)
+	}
+	renamed, err := lib.Rename(sound.ID, "  Nuevo nombre  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := reopened.Find(sound.ID); saved != renamed || saved.Name != "Nuevo nombre" || reopened.Path(saved) != lib.Path(sound) {
+		t.Fatalf("saved sound = %+v", saved)
+	}
+	if contents, err := os.ReadFile(reopened.Path(renamed)); err != nil || string(contents) != "sound" {
+		t.Fatalf("audio changed: %q, %v", contents, err)
+	}
+}

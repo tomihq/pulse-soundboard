@@ -10,6 +10,19 @@ The GTK and Win32 interfaces handle layout, native controls, and event translati
 
 Platform integrations handle OS-specific operations such as file pickers, global hotkey registration, audio device discovery, and audio output. Core packages depend on portable Go code. Native API types, key codes, and backend selection belong in platform integrations. Test product behavior in the shared packages and test native event handling and OS integration in the platform adapters.
 
+## Desktop actions
+
+| Control | State or effect |
+| --- | --- |
+| Import audio or drop files | The library owns the imported copies and publishes the updated catalog. Canceling the picker leaves the catalog as it was. |
+| Sound tile or assigned shortcut | Starts the selected sound and replaces the current run. The board projects the active sound to both interfaces. |
+| Pause, resume, stop all | Pause and resume change the displayed phase after the output accepts the command. Stop and natural completion return the board to idle. Pause and stop are disabled while idle. |
+| Edit sound | The text field holds a draft. Save validates and persists the name. Cancel discards the draft. |
+| Assign or remove shortcut | The library validates and stores the assignment. A conflict leaves the capture dialog open with the name of the sound holding the shortcut. |
+| Move earlier or later | The library persists the new order and switches to manual. The menu enables moves within the bounds of the board. |
+| Remove sound | Playback stops if that sound is active. The library removes the catalog entry and its imported copy. |
+| Volume and settings | Volume displays the stored clip levels. Settings displays the current playback policy and applies changes to ordering and input preferences. |
+
 ## Platform boundaries
 
 - `internal/playback` owns decoded stereo PCM and per-playback cursors. It has no device, input, filesystem or process dependencies.

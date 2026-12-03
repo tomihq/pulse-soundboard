@@ -2,15 +2,14 @@
 #define SOUNDBOARD_VIEW_H
 
 #include <stdint.h>
+#include <gtk/gtk.h>
 
 typedef struct BoardView BoardView;
 
 enum {
     BOARD_PLAY = 1,
     BOARD_STOP,
-    BOARD_REMOVE,
-    BOARD_MOVE_LEFT,
-    BOARD_MOVE_RIGHT,
+    BOARD_PAUSE,
     BOARD_OPEN_ASSETS
 };
 
@@ -18,14 +17,20 @@ int board_init(const char *css);
 void board_start_error(const char *message);
 BoardView *board_new(uintptr_t handle);
 void board_free(BoardView *view);
+int board_has_focus(BoardView *view);
 void board_run(BoardView *view);
 void board_quit(void);
 void board_notify(BoardView *view);
 void board_clear_slots(BoardView *view);
-void board_add_slot(BoardView *view, int64_t id, const char *name, const char *shortcut_label);
+GtkWidget *board_add_slot(BoardView *view, int64_t id, const char *name, const char *shortcut_label);
+void board_add_clip_action(BoardView *view, GtkWidget *menu, int64_t id, int action, const char *label, int enabled);
+void board_open_bind(BoardView *view, int64_t id, int has_key);
+void board_open_edit(BoardView *view, int64_t id, const char *name, const char *details);
+void board_add_volume_row(GtkWidget *list, const char *name, const char *level, double fraction);
 void board_show_slots(BoardView *view, int has_slots);
 void board_scroll_to_last(BoardView *view);
-void board_status(BoardView *view, int64_t active, const char *message, int is_error);
+void board_status(BoardView *view, const char *message, int is_error);
+void board_transport(BoardView *view, int64_t active, int can_pause, int can_stop, int paused, const char *pause_label, const char *badge);
 void board_set_settings_state(BoardView *view, int global_enabled, const char *backend_mode,
     const char *sort_mode, const char *assets_dir, const char *backend_status);
 void board_set_last_key(BoardView *view, const char *label);
