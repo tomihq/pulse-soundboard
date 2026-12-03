@@ -2,7 +2,6 @@
 package library
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/tomihq/live-engine-soundboard/internal/jsonfile"
 )
 
 type Sound struct {
@@ -23,8 +24,9 @@ type Sound struct {
 }
 
 type catalog struct {
-	NextID int     `json:"next_id"`
-	Sounds []Sound `json:"sounds"`
+	NextID   int      `json:"next_id"`
+	Sounds   []Sound  `json:"sounds"`
+	SortMode SortMode `json:"sort_mode"`
 }
 
 type Library struct {
@@ -45,19 +47,17 @@ func Open(dir string) (*Library, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "sounds"), 0700); err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "library.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return lib, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &lib.data); err != nil {
+	if err := jsonfile.Read(filepath.Join(dir, "library.json"), &lib.data); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read library: %w", err)
 	}
+	if lib.data.SortMode == "" {
+		lib.data.SortMode = legacySortMode(dir)
+	}
+	lib.data.SortMode = lib.data.SortMode.normalized()
 	if err := lib.data.validate(); err != nil {
 		return nil, fmt.Errorf("read library: %w", err)
 	}
+	lib.data.SortMode.sort(lib.data.Sounds)
 	return lib, nil
 }
 
@@ -99,8 +99,15 @@ func (l *Library) Path(sound Sound) string {
 	return filepath.Join(l.dir, "sounds", strconv.Itoa(sound.ID)+sound.Ext)
 }
 
+// AssetPath checks that a sound's imported copy is available for playback.
+func (l *Library) AssetPath(sound Sound) (string, error) {
+	path := l.Path(sound)
+	_, err := os.Stat(path)
+	return path, err
+}
+
 // Import copies the selected files into the library and applies the board's sort mode.
-func (l *Library) Import(paths []string, sortMode string) ImportResult {
+func (l *Library) Import(paths []string) ImportResult {
 	var result ImportResult
 	var failures []error
 	for _, path := range paths {
@@ -116,11 +123,6 @@ func (l *Library) Import(paths []string, sortMode string) ImportResult {
 		result.Sounds = append(result.Sounds, sound)
 	}
 	result.Skipped = len(failures)
-	if len(result.Sounds) > 0 {
-		if err := l.SortBy(sortMode); err != nil {
-			failures = append(failures, err)
-		}
-	}
 	result.Err = errors.Join(failures...)
 	return result
 }
@@ -164,25 +166,54 @@ func (l *Library) Add(path string) (Sound, error) {
 		return Sound{}, err
 	}
 
-	sounds := append(slices.Clone(l.data.Sounds), sound)
-	if err := l.save(catalog{NextID: sound.ID + 1, Sounds: sounds}); err != nil {
+	next := l.data
+	next.NextID++
+	next.Sounds = append(slices.Clone(next.Sounds), sound)
+	next.SortMode.sort(next.Sounds)
+	if err := l.save(next); err != nil {
 		return Sound{}, errors.Join(err, os.Remove(l.Path(sound)))
 	}
 	return sound, nil
 }
 
 func (l *Library) Update(sound Sound) error {
-	sound.Key = NormalizeKey(sound.Key)
-	if err := sound.validate(); err != nil {
-		return err
+	_, err := l.update(sound)
+	return err
+}
+
+// AssignShortcut assigns or clears a key and returns the updated sound.
+func (l *Library) AssignShortcut(id int, key string) (Sound, error) {
+	sound, ok := l.Find(id)
+	if !ok {
+		return Sound{}, fmt.Errorf("sound %d not found", id)
 	}
-	sounds := slices.Clone(l.data.Sounds)
-	index := slices.IndexFunc(sounds, func(s Sound) bool { return s.ID == sound.ID })
-	if index < 0 || sounds[index].Ext != sound.Ext {
-		return fmt.Errorf("sound %d not found", sound.ID)
+	sound.Key = key
+	return l.update(sound)
+}
+
+func (l *Library) update(sound Sound) (Sound, error) {
+	key := NormalizeKey(sound.Key)
+	if sound.Key != "" && key == "" {
+		return Sound{}, errors.New("Tecla o combinación no soportada")
 	}
-	sounds[index] = sound
-	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds})
+	sound.Key = key
+	next := l.data
+	index := slices.IndexFunc(next.Sounds, func(s Sound) bool { return s.ID == sound.ID })
+	if index < 0 || next.Sounds[index].Ext != sound.Ext {
+		return Sound{}, fmt.Errorf("sound %d not found", sound.ID)
+	}
+	next.Sounds = slices.Clone(next.Sounds)
+	next.Sounds[index] = sound
+	if next.SortMode == SortName && l.data.Sounds[index].Name != sound.Name {
+		next.SortMode.sort(next.Sounds)
+	}
+	if err := l.save(next); err != nil {
+		if conflict, ok := err.(*ShortcutConflict); ok && conflict.AssignedTo.ID == sound.ID {
+			conflict.AssignedTo = conflict.other
+		}
+		return Sound{}, err
+	}
+	return sound, nil
 }
 
 func (l *Library) Move(id, delta int) error {
@@ -198,13 +229,14 @@ func (l *Library) Move(id, delta int) error {
 	if target >= len(sounds) {
 		target = len(sounds) - 1
 	}
-	if target == idx {
+	if target != idx {
+		item := sounds[idx]
+		sounds = slices.Delete(sounds, idx, idx+1)
+		sounds = slices.Insert(sounds, target, item)
+	} else if l.data.SortMode == SortManual {
 		return nil
 	}
-	item := sounds[idx]
-	sounds = slices.Delete(sounds, idx, idx+1)
-	sounds = slices.Insert(sounds, target, item)
-	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds})
+	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds, SortMode: SortManual})
 }
 
 func (l *Library) Reorder(ids []int) error {
@@ -225,30 +257,7 @@ func (l *Library) Reorder(ids []int) error {
 		seen[id] = true
 		next = append(next, s)
 	}
-	return l.save(catalog{NextID: l.data.NextID, Sounds: next})
-}
-
-func (l *Library) SortBy(mode string) error {
-	sounds := slices.Clone(l.data.Sounds)
-	switch mode {
-	case "name":
-		slices.SortStableFunc(sounds, func(a, b Sound) int {
-			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		})
-	case "recent":
-		slices.SortStableFunc(sounds, func(a, b Sound) int {
-			return b.ID - a.ID
-		})
-	case "oldest":
-		slices.SortStableFunc(sounds, func(a, b Sound) int {
-			return a.ID - b.ID
-		})
-	case "manual":
-		return nil
-	default:
-		return fmt.Errorf("unknown sort mode %q", mode)
-	}
-	return l.save(catalog{NextID: l.data.NextID, Sounds: sounds})
+	return l.save(catalog{NextID: l.data.NextID, Sounds: next, SortMode: SortManual})
 }
 
 func (l *Library) Remove(id int) error {
@@ -257,7 +266,7 @@ func (l *Library) Remove(id int) error {
 		return fmt.Errorf("sound %d not found", id)
 	}
 	sounds := slices.DeleteFunc(slices.Clone(l.data.Sounds), func(s Sound) bool { return s.ID == id })
-	if err := l.save(catalog{NextID: l.data.NextID, Sounds: sounds}); err != nil {
+	if err := l.save(catalog{NextID: l.data.NextID, Sounds: sounds, SortMode: l.data.SortMode}); err != nil {
 		return err
 	}
 	if err := os.Remove(l.Path(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -270,21 +279,7 @@ func (l *Library) save(next catalog) error {
 	if err := next.validate(); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(l.dir, ".library-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(next); err != nil {
-		file.Close()
-		return err
-	}
-	if err := finishFile(file); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), filepath.Join(l.dir, "library.json")); err != nil {
+	if err := jsonfile.Write(filepath.Join(l.dir, "library.json"), next); err != nil {
 		return err
 	}
 	l.data = next
@@ -300,7 +295,7 @@ func (c catalog) validate() error {
 		return errors.New("invalid next sound ID")
 	}
 	ids := make(map[int]bool)
-	keys := make(map[string]bool)
+	keys := make(map[string]Sound)
 	for _, sound := range c.Sounds {
 		if err := sound.validate(); err != nil {
 			return err
@@ -310,23 +305,35 @@ func (c catalog) validate() error {
 		}
 		ids[sound.ID] = true
 		if sound.Key != "" {
-			if keys[sound.Key] {
-				return fmt.Errorf("key %q is already assigned", sound.Key)
+			if other, exists := keys[sound.Key]; exists {
+				return &ShortcutConflict{Key: sound.Key, AssignedTo: other, other: sound}
 			}
-			keys[sound.Key] = true
+			keys[sound.Key] = sound
 		}
 	}
 	return nil
 }
 
+type ShortcutConflict struct {
+	Key        string
+	AssignedTo Sound
+	other      Sound
+}
+
+func (e *ShortcutConflict) Error() string {
+	return fmt.Sprintf("key %q is already assigned", e.Key)
+}
+
+var audioExtensions = []string{".wav", ".mp3", ".ogg"}
+
+func AudioExtensions() []string { return slices.Clone(audioExtensions) }
+
 func (s Sound) validate() error {
 	if s.ID < 1 || strings.TrimSpace(s.Name) == "" || strings.ContainsFunc(s.Name, unicode.IsControl) {
 		return errors.New("provide a sound name without control characters")
 	}
-	switch s.Ext {
-	case ".wav", ".mp3", ".ogg":
-	default:
-		return errors.New("choose a WAV, MP3 or OGG file")
+	if !slices.Contains(audioExtensions, s.Ext) {
+		return fmt.Errorf("unsupported audio extension %q", s.Ext)
 	}
 	if s.Key != "" && !ValidKey(s.Key) {
 		return errors.New("tecla o combinación no soportada")

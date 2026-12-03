@@ -38,6 +38,14 @@ type Worker struct {
 }
 
 func StartWorker(clip playback.Clip, diagnostics bool, onFailure func()) (*Worker, error) {
+	return startWorker(clip, diagnostics, func(error) {
+		if onFailure != nil {
+			onFailure()
+		}
+	}, nil)
+}
+
+func startWorker(clip playback.Clip, diagnostics bool, onFailure func(error), onDrain func()) (*Worker, error) {
 	if clip.Frames() == 0 {
 		return nil, errors.New("expected non-empty stereo PCM")
 	}
@@ -57,11 +65,11 @@ func StartWorker(clip playback.Clip, diagnostics bool, onFailure func()) (*Worke
 
 	ready := make(chan struct{})
 	go func() {
-		err := w.run(clip, ready)
+		err := w.run(clip, ready, onDrain)
 		if err != nil && onFailure != nil {
 			select {
 			case <-ready:
-				onFailure()
+				onFailure(err)
 			default: // StartWorker reports initialization errors directly.
 			}
 		}
@@ -118,7 +126,7 @@ func (w *Worker) Close() error {
 	return errors.Join(err, syscall.CloseHandle(w.wake))
 }
 
-func (w *Worker) run(clip playback.Clip, ready chan<- struct{}) error {
+func (w *Worker) run(clip playback.Clip, ready chan<- struct{}, onDrain func()) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	result, _, _ := coInitializeEx.Call(0, 0) // COINIT_MULTITHREADED
@@ -158,8 +166,13 @@ func (w *Worker) run(clip playback.Clip, ready chan<- struct{}) error {
 			if err := p.onRenderEvent(); err != nil {
 				return err
 			}
-			if !p.running && w.stats != nil {
-				w.stats.stops.Add(1)
+			if !p.running {
+				if w.stats != nil {
+					w.stats.stops.Add(1)
+				}
+				if onDrain != nil {
+					onDrain()
+				}
 			}
 			continue
 		}

@@ -49,6 +49,32 @@ func (p *Player) PlayFile(ctx context.Context, path string, volume int) error {
 	return runPlayback(ctx, cmd)
 }
 
+func (p *Player) StartFile(ctx context.Context, path string, volume int, done func(error)) (func(), error) {
+	return startPipeWire(ctx, func(ctx context.Context) error {
+		return p.PlayFile(ctx, path, volume)
+	}, done), nil
+}
+
+func (p *Player) StartTone(ctx context.Context, done func(error)) (func(), error) {
+	return startPipeWire(ctx, p.Play, done), nil
+}
+
+func startPipeWire(ctx context.Context, play func(context.Context) error, done func(error)) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		err := play(ctx)
+		if !errors.Is(err, context.Canceled) {
+			done(err)
+		}
+	}()
+	return func() {
+		cancel()
+		<-finished
+	}
+}
+
 func runPlayback(ctx context.Context, cmd *exec.Cmd) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

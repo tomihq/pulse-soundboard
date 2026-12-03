@@ -183,10 +183,7 @@ static void open_import(GtkButton *button, gpointer data) {
     gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(dialog), TRUE);
     gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(dialog), TRUE);
     GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Audio WAV, MP3 y OGG");
-    gtk_file_filter_add_pattern(filter, "*.[Ww][Aa][Vv]");
-    gtk_file_filter_add_pattern(filter, "*.[Mm][Pp]3");
-    gtk_file_filter_add_pattern(filter, "*.[Oo][Gg][Gg]");
+    boardGoPopulateAudioFilter(filter);
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
     g_signal_connect(dialog, "response", G_CALLBACK(import_response), view);
     gtk_widget_show_all(dialog);
@@ -380,13 +377,18 @@ static void settings_changed(GtkWidget *widget, gpointer data) {
     if (!view->settings_dialog) return;
     GtkWidget *sw = g_object_get_data(G_OBJECT(view->settings_dialog), "global-switch");
     GtkWidget *be = g_object_get_data(G_OBJECT(view->settings_dialog), "backend-combo");
-    GtkWidget *so = g_object_get_data(G_OBJECT(view->settings_dialog), "sort-combo");
     gboolean global_on = gtk_switch_get_active(GTK_SWITCH(sw));
     const char *backend_id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(be));
-    const char *sort_id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(so));
-    boardGoSaveSettings(view->handle, global_on ? 1 : 0,
-        (char *)(backend_id ? backend_id : "auto"),
-        (char *)(sort_id ? sort_id : "manual"));
+    boardGoSaveInputSettings(view->handle, global_on ? 1 : 0,
+        (char *)(backend_id ? backend_id : "auto"));
+}
+
+static void sort_changed(GtkComboBox *combo, gpointer data) {
+    BoardView *view = data;
+    const char *sort_id = gtk_combo_box_get_active_id(combo);
+    if (sort_id) {
+        boardGoSortSounds(view->handle, (char *)sort_id);
+    }
 }
 
 static gboolean settings_switch_state(GtkSwitch *sw, gboolean state, gpointer data) {
@@ -444,11 +446,6 @@ static void open_settings(GtkButton *button, gpointer data) {
     GtkWidget *be_lbl = gtk_label_new("Backend de entrada");
     gtk_label_set_xalign(GTK_LABEL(be_lbl), 0);
     GtkWidget *be_combo = gtk_combo_box_text_new();
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(be_combo), "auto", "Automático (recomendado)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(be_combo), "portal", "Wayland — Global Shortcuts Portal");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(be_combo), "xinput2", "X11 — XInput2 (sin robar tecla)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(be_combo), "evdev", "Direct input — evdev (/dev/input)");
-    gtk_combo_box_set_active_id(GTK_COMBO_BOX(be_combo), view->backend_mode ? view->backend_mode : "auto");
     gtk_box_pack_start(GTK_BOX(be_row), be_lbl, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(be_row), be_combo, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), be_row, FALSE, FALSE, 0);
@@ -478,10 +475,8 @@ static void open_settings(GtkButton *button, gpointer data) {
     GtkWidget *ord_lbl = gtk_label_new("Criterio (o usá ← / → en cada tarjeta)");
     gtk_label_set_xalign(GTK_LABEL(ord_lbl), 0);
     GtkWidget *ord_combo = gtk_combo_box_text_new();
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ord_combo), "manual", "Manual");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ord_combo), "name", "Nombre (A–Z)");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ord_combo), "recent", "Más recientes primero");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(ord_combo), "oldest", "Más antiguos primero");
+    boardGoPopulateSettings(GTK_COMBO_BOX_TEXT(ord_combo), GTK_COMBO_BOX_TEXT(be_combo));
+    gtk_combo_box_set_active_id(GTK_COMBO_BOX(be_combo), view->backend_mode ? view->backend_mode : "auto");
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(ord_combo), view->sort_mode ? view->sort_mode : "manual");
     gtk_box_pack_start(GTK_BOX(ord_row), ord_lbl, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(ord_row), ord_combo, FALSE, FALSE, 0);
@@ -528,7 +523,7 @@ static void open_settings(GtkButton *button, gpointer data) {
 
     g_signal_connect(sw, "state-set", G_CALLBACK(settings_switch_state), view);
     g_signal_connect(be_combo, "changed", G_CALLBACK(settings_changed), view);
-    g_signal_connect(ord_combo, "changed", G_CALLBACK(settings_changed), view);
+    g_signal_connect(ord_combo, "changed", G_CALLBACK(sort_changed), view);
     g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
     g_signal_connect(dialog, "destroy", G_CALLBACK(settings_destroyed), view);
     gtk_widget_show_all(dialog);
@@ -832,6 +827,12 @@ void board_set_settings_state(BoardView *view, int global_enabled, const char *b
     view->assets_dir = g_strdup(assets_dir ? assets_dir : "");
     g_free(view->backend_status);
     view->backend_status = g_strdup(backend_status ? backend_status : "");
+    if (view->settings_dialog) {
+        GtkComboBox *combo = g_object_get_data(G_OBJECT(view->settings_dialog), "sort-combo");
+        g_signal_handlers_block_by_func(combo, G_CALLBACK(sort_changed), view);
+        gtk_combo_box_set_active_id(combo, view->sort_mode);
+        g_signal_handlers_unblock_by_func(combo, G_CALLBACK(sort_changed), view);
+    }
     if (view->settings_status_label) {
         gtk_label_set_text(GTK_LABEL(view->settings_status_label), view->backend_status);
     }

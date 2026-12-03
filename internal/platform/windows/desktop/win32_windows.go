@@ -88,7 +88,6 @@ var (
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
 	dwmapi   = syscall.NewLazyDLL("dwmapi.dll")
-	winmm    = syscall.NewLazyDLL("winmm.dll")
 
 	pGetModuleHandleW     = kernel32.NewProc("GetModuleHandleW")
 	pRtlMoveMemory        = kernel32.NewProc("RtlMoveMemory")
@@ -120,7 +119,6 @@ var (
 	pSetScrollInfo        = user32.NewProc("SetScrollInfo")
 	pGetScrollInfo        = user32.NewProc("GetScrollInfo")
 	pMessageBoxW          = user32.NewProc("MessageBoxW")
-	pGetKeyState          = user32.NewProc("GetKeyState")
 	pSetWindowLongPtrW    = user32.NewProc("SetWindowLongPtrW")
 	pGetWindowLongPtrW    = user32.NewProc("GetWindowLongPtrW")
 	pCreateSolidBrush     = gdi32.NewProc("CreateSolidBrush")
@@ -136,7 +134,6 @@ var (
 	pGetOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
 	pCommDlgExtendedError = comdlg32.NewProc("CommDlgExtendedError")
 	pDwmSetWindowAttr     = dwmapi.NewProc("DwmSetWindowAttribute")
-	pMciSendStringW       = winmm.NewProc("mciSendStringW")
 )
 
 type wndClassExW struct {
@@ -253,10 +250,6 @@ func createUIFont(size int32, bold bool) uintptr {
 
 func openURL(url string) {
 	pShellExecuteW.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16(url))), 0, 0, swShow)
-}
-
-func mciSend(cmd string) {
-	pMciSendStringW.Call(uintptr(unsafe.Pointer(u16(cmd))), 0, 0, 0)
 }
 
 func readDrawItem(lParam uintptr) *drawItemStruct {

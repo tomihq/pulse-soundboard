@@ -4,14 +4,24 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/tomihq/live-engine-soundboard/internal/boardview"
+	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
 func audioFileFilter() []uint16 {
 	// Win32 expects a NUL after each label and pattern, plus a final NUL.
-	return utf16.Encode([]rune("Audio (WAV, MP3, OGG)\x00*.wav;*.mp3;*.ogg\x00Todos\x00*.*\x00\x00"))
+	var patterns []string
+	for _, ext := range library.AudioExtensions() {
+		patterns = append(patterns, "*"+ext)
+	}
+	filter := boardview.AudioFilterLabel() + "\x00" +
+		strings.Join(patterns, ";") + "\x00Todos\x00*.*\x00\x00"
+	return utf16.Encode([]rune(filter))
 }
 
 func selectAudioFiles(owner uintptr) ([]string, error) {

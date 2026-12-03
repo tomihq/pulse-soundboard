@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"unicode"
 
+	"github.com/tomihq/live-engine-soundboard/internal/board"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/linux"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
@@ -49,19 +50,25 @@ func (o platformOptions) run(clip playback.Clip) error {
 	input := &terminalInput{file: os.Stdin}
 	defer func() { reportError(input.close()) }()
 
-	c := console{ctx: ctx, player: player, library: lib}
-	defer c.stop()
+	wake := make(chan struct{}, 1)
+	boardPlayback := board.NewPlayback(ctx, lib, player.StartFile, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	c := console{ctx: ctx, player: player, library: lib, playback: boardPlayback}
+	defer c.playback.Stop()
 	fmt.Println("Pulse Soundboard. Type help for commands.")
 	commands := input.read(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case err := <-c.done:
-			c.cancelPlayback()
-			c.done = nil
-			c.activeID = 0
-			reportError(err)
+		case <-wake:
+			if _, err, finished := boardPlayback.Finished(); finished {
+				reportError(err)
+			}
 		case cmd := <-commands:
 			if strings.EqualFold(cmd.text, "quit") {
 				return cmd.err
@@ -76,12 +83,10 @@ func (o platformOptions) run(clip playback.Clip) error {
 }
 
 type console struct {
-	ctx            context.Context
-	player         *linux.Player
-	library        *library.Library
-	activeID       int
-	done           chan error
-	cancelPlayback context.CancelFunc
+	ctx      context.Context
+	player   *linux.Player
+	library  *library.Library
+	playback *board.Playback
 }
 
 func (c *console) handle(line string) error {
@@ -128,11 +133,12 @@ quit                 Close the soundboard
 	case "commands":
 		fmt.Println("Command mode. Type help for commands.")
 	case "stop":
-		c.stop()
+		c.playback.Stop()
 	case "play":
 		if rest == "" {
-			c.start(0, c.player.Play)
-			return nil
+			return c.playback.Start(library.Sound{}, func(done func(error)) (func(), error) {
+				return c.player.StartTone(c.ctx, done)
+			})
 		}
 		sound, extra, err := c.sound(rest)
 		if err != nil {
@@ -146,11 +152,14 @@ quit                 Close the soundboard
 		return c.edit(strings.ToLower(cmd), rest)
 	default:
 		if library.ValidKey(strings.ToLower(cmd)) && rest == "" {
-			sound, found := c.library.ByKey(cmd)
+			sound, found, err := c.playback.PlayShortcut(cmd)
 			if !found {
 				return fmt.Errorf("key %q is unassigned", cmd)
 			}
-			return c.playSound(sound)
+			if err == nil {
+				fmt.Printf("Playing %d: %s\n", sound.ID, sound.Name)
+			}
+			return err
 		}
 		return fmt.Errorf("unknown command %q. Type help for commands", cmd)
 	}
@@ -167,10 +176,7 @@ func (c *console) edit(command, args string) error {
 		if value != "" {
 			return errors.New("usage: remove ID")
 		}
-		if c.activeID == sound.ID {
-			c.stop()
-		}
-		if err := c.library.Remove(sound.ID); err != nil {
+		if err := c.playback.Remove(sound.ID); err != nil {
 			return err
 		}
 		fmt.Printf("Removed %d: %s\n", sound.ID, sound.Name)
@@ -183,12 +189,14 @@ func (c *console) edit(command, args string) error {
 			return errors.New("usage: volume ID 0-100")
 		}
 	case "bind":
-		sound.Key = strings.ToLower(value)
-		if sound.Key == "-" {
-			sound.Key = ""
-		} else if !library.ValidKey(sound.Key) {
-			return errors.New("usage: bind ID KEY (use - to clear)")
+		if value == "-" {
+			value = ""
 		}
+		if _, err := c.library.AssignShortcut(sound.ID, value); err != nil {
+			return err
+		}
+		fmt.Printf("Updated %d: %s\n", sound.ID, sound.Name)
+		return nil
 	}
 	if err := c.library.Update(sound); err != nil {
 		return err
@@ -211,32 +219,11 @@ func (c *console) sound(args string) (library.Sound, string, error) {
 }
 
 func (c *console) playSound(sound library.Sound) error {
-	path := c.library.Path(sound)
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("open sound %d: %w", sound.ID, err)
+	if err := c.playback.Play(sound); err != nil {
+		return err
 	}
-	c.start(sound.ID, func(ctx context.Context) error {
-		return c.player.PlayFile(ctx, path, sound.Volume)
-	})
 	fmt.Printf("Playing %d: %s\n", sound.ID, sound.Name)
 	return nil
-}
-
-func (c *console) start(id int, play func(context.Context) error) {
-	c.stop()
-	ctx, cancel := context.WithCancel(c.ctx)
-	done := make(chan error, 1)
-	c.cancelPlayback, c.done, c.activeID = cancel, done, id
-	go func() { done <- play(ctx) }()
-}
-
-func (c *console) stop() {
-	if c.done != nil {
-		c.cancelPlayback()
-		reportError(<-c.done)
-		c.done = nil
-		c.activeID = 0
-	}
 }
 
 func splitArgument(text string) (string, string) {

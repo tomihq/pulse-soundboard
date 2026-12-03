@@ -8,15 +8,16 @@ Shared Go packages own domain state and application workflows. They validate inp
 
 The GTK and Win32 interfaces handle layout, native controls, and event translation. They hand user actions to the shared API and render the resulting state and errors. For example, each file picker provides selected paths to the shared library import operation, which copies and sorts the sounds and reports skipped files.
 
-Platform integrations handle OS-specific operations such as file pickers, global hotkey registration, audio device discovery, and audio output. Shared logic accesses these services through interfaces where needed. Test product behavior in the shared packages and test native event handling and OS integration in the platform adapters.
+Platform integrations handle OS-specific operations such as file pickers, global hotkey registration, audio device discovery, and audio output. Core packages depend on portable Go code. Native API types, key codes, and backend selection belong in platform integrations. Test product behavior in the shared packages and test native event handling and OS integration in the platform adapters.
 
 ## Platform boundaries
 
 - `internal/playback` owns decoded stereo PCM and per-playback cursors. It has no device, input, filesystem or process dependencies.
+- `internal/board` owns playback state and decides when to replace or stop a sound. It accepts an audio output from the caller. `internal/boardview` provides shared display text and sort options for the desktop interfaces.
 - `internal/audio` loads local WAV files into the shared clip model. The common CLI handles WAV selection and the built-in tone.
 - `internal/platform/windows` owns the WASAPI stream, event waits, drain and device lifecycle. `internal/hotkeys` owns Win32 shortcut registration and message delivery.
-- `internal/library` owns sound IDs, metadata, copied imports, shortcut conflict checks and atomic catalog replacement. The Linux adapter holds an exclusive file lock while the CLI has the library open.
-- `internal/platform/linux` starts `pw-play` on demand. It sends the startup PCM as a WAVE stream or passes an imported file for local decoding. The Linux CLI waits for terminal input and owns playback cancellation, process completion, and terminal-local shortcuts. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
+- `internal/library` owns sound IDs, metadata, copied imports, shortcut conflicts, and sort mode. It saves the board order and sort mode together in the catalog, and reads the legacy preference from settings for older catalogs. `internal/input` owns input backend preferences. The Linux adapter holds an exclusive file lock while the CLI has the library open.
+- `internal/platform/linux` starts `pw-play` on demand. It sends the startup PCM as a WAVE stream or passes an imported file for local decoding. The Linux CLI translates terminal commands and displays results. Use the Windows adapter for the release latency and idle measurements. [PipeWire playback utility](https://docs.pipewire.org/page_man_pw-cat_1.html)
 - `internal/platform/linux/desktop` uses GTK 3 on one locked OS thread. Its window shows saved slots, handles local shortcut keys and receives playback completion through a Linux event FD. Closing the window cancels playback, waits for the player and any completion notification, removes the GTK event source, closes the FD, destroys the window and releases the library lock.
 
 ## Dependency assessment

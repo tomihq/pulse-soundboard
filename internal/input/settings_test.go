@@ -1,0 +1,38 @@
+//go:build linux || windows
+
+package input
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/tomihq/live-engine-soundboard/internal/library"
+)
+
+func TestSavingInputSettingsPreservesLegacySort(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"sort_mode":"recent","global_hotkeys":true,"input_backend":"unknown"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings := LoadSettings(dir)
+	if !settings.GlobalHotkeys || settings.InputBackend != "auto" {
+		t.Fatalf("loaded input settings: %+v", settings)
+	}
+
+	settings.GlobalHotkeys = false
+	if err := settings.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSettings(dir); got != settings {
+		t.Fatalf("saved input settings = %+v, want %+v", got, settings)
+	}
+	lib, err := library.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.SortMode() != library.SortRecent {
+		t.Fatalf("saving input settings changed the legacy sort mode to %q", lib.SortMode())
+	}
+}

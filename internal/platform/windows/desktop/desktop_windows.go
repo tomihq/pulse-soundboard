@@ -5,14 +5,13 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"os"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
 
-	"github.com/tomihq/live-engine-soundboard/internal/audio"
+	appboard "github.com/tomihq/live-engine-soundboard/internal/board"
+	"github.com/tomihq/live-engine-soundboard/internal/boardview"
 	"github.com/tomihq/live-engine-soundboard/internal/input"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/windows"
@@ -70,18 +69,15 @@ type board struct {
 	brPrim   uintptr
 
 	library   *library.Library
-	settings  library.Settings
+	settings  input.Settings
 	slots     []slotWidgets
 	scrollY   int32
-	activeID  int
+	playback  *appboard.Playback
 	capturing bool
 
 	mu          sync.Mutex
-	worker      *windows.Worker
-	mciActive   bool
 	inputCancel context.CancelFunc
 	keyEvents   chan input.KeyEvent
-	doneEvents  chan struct{}
 	lastKey     string
 
 	capDlg   uintptr
@@ -107,15 +103,14 @@ func Run(ctx context.Context) error {
 
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	b := &board{
-		ctx:        ctx,
-		hInst:      hInst,
-		library:    lib,
-		settings:   lib.LoadSettings(),
-		keyEvents:  make(chan input.KeyEvent, 32),
-		doneEvents: make(chan struct{}, 8),
-		fontNorm:   createUIFont(-15, false),
-		fontBold:   createUIFont(-15, true),
-		fontSm:     createUIFont(-13, false),
+		ctx:       ctx,
+		hInst:     hInst,
+		library:   lib,
+		settings:  input.LoadSettings(lib.Dir()),
+		keyEvents: make(chan input.KeyEvent, 32),
+		fontNorm:  createUIFont(-15, false),
+		fontBold:  createUIFont(-15, true),
+		fontSm:    createUIFont(-13, false),
 	}
 	b.brBg, _, _ = pCreateSolidBrush.Call(rgb(0x10, 0x10, 0x12))
 	b.brCard, _, _ = pCreateSolidBrush.Call(rgb(0x17, 0x17, 0x1B))
@@ -149,6 +144,9 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("CreateWindowExW: %w", err)
 	}
 	b.hwnd = hwnd
+	b.playback = appboard.NewPlayback(ctx, lib, windows.StartFile, func() {
+		pPostMessageW.Call(hwnd, wmAppWake, 0, 0)
+	})
 	pSetWindowLongPtrW.Call(hwnd, ^uintptr(20), uintptr(unsafe.Pointer(b)))
 	setDarkTitleBar(hwnd)
 	pDragAcceptFiles.Call(hwnd, 1)
@@ -176,7 +174,7 @@ func Run(ctx context.Context) error {
 	}
 
 	b.stopInput()
-	b.stopPlayback()
+	b.playback.Stop()
 	return nil
 }
 
@@ -348,7 +346,7 @@ func (b *board) layoutGrid() {
 func (b *board) setStatus(msg string) {
 	pSetWindowTextW.Call(b.lblStat, uintptr(unsafe.Pointer(u16(msg))))
 	var enable uintptr
-	if b.activeID != 0 {
+	if b.playback.ActiveID() != 0 {
 		enable = 1
 	}
 	pEnableWindow.Call(b.btnStop, enable)
@@ -363,12 +361,7 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		return 0
 	case wmKeyDown, wmSysKeyDown:
 		if !b.capturing {
-			if sc := captureWinShortcut(uint16(wParam)); sc != "" {
-				if snd, ok := b.library.ByKey(sc); ok {
-					b.playSound(snd)
-					return 0
-				}
-			}
+			b.playShortcut(input.WindowShortcut(uint16(wParam)))
 		}
 		return 0
 	case wmDropFiles:
@@ -393,7 +386,7 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		case idBtnImport:
 			b.openImportDialog()
 		case idBtnStop:
-			b.stopPlayback()
+			b.playback.Stop()
 			b.setStatus("Detenido")
 		case idBtnSettings:
 			b.openSettings()
@@ -440,7 +433,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 			card := rect{x, y, x + cardW, y + cardH}
 			bg := b.brCard
 			br := b.brBorder
-			if s.sound.ID == b.activeID {
+			if s.sound.ID == b.playback.ActiveID() {
 				bg = b.brCardPl
 				br = b.brAccent
 			}
@@ -458,7 +451,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		pSetBkMode.Call(wParam, 1)
 		pSetTextColor.Call(wParam, rgb(0xF3, 0xF3, 0xF5))
 		for _, s := range b.slots {
-			if lParam == s.title && s.sound.ID == b.activeID {
+			if lParam == s.title && s.sound.ID == b.playback.ActiveID() {
 				return b.brCardPl
 			}
 		}
@@ -505,26 +498,17 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 				snd := b.slots[idx].sound
 				switch act {
 				case 0:
-					b.playSound(snd)
+					b.playStatus(b.playback.PlayID(snd.ID))
 				case 1:
 					b.openCapture(snd)
 				case 2:
-					if err := b.library.Move(snd.ID, -1); err == nil {
-						b.settings.SortMode = "manual"
-						_ = b.library.SaveSettings(b.settings)
-						b.rebuildSlots()
-					}
+					b.moveSound(snd.ID, -1)
 				case 3:
-					if err := b.library.Move(snd.ID, 1); err == nil {
-						b.settings.SortMode = "manual"
-						_ = b.library.SaveSettings(b.settings)
-						b.rebuildSlots()
-					}
+					b.moveSound(snd.ID, 1)
 				case 4:
-					if b.activeID == snd.ID {
-						b.stopPlayback()
-					}
-					if err := b.library.Remove(snd.ID); err == nil {
+					if err := b.playback.Remove(snd.ID); err != nil {
+						b.setStatus(boardview.Message("No se pudo eliminar", err))
+					} else {
 						b.rebuildSlots()
 						b.setStatus("Sonido eliminado")
 					}
@@ -576,26 +560,20 @@ func (b *board) handleDrop(hDrop uintptr) {
 }
 
 func (b *board) importPaths(paths []string) {
-	result := b.library.Import(paths, b.settings.SortMode)
-	imported := len(result.Sounds)
-	if imported > 0 {
+	result := b.library.Import(paths)
+	if len(result.Sounds) > 0 {
 		b.rebuildSlots()
 	}
-	var message string
-	switch {
-	case imported == 0:
-		message = "No se pudo importar audio"
-	case result.Skipped > 0:
-		message = fmt.Sprintf("Importados %d, omitidos %d", imported, result.Skipped)
-	case imported == 1:
-		message = "Importado: " + result.Sounds[0].Name
-	default:
-		message = fmt.Sprintf("Importados %d audios", imported)
+	b.setStatus(boardview.Message(boardview.ImportMessage(result), result.Err))
+}
+
+func (b *board) moveSound(id, direction int) {
+	if err := b.library.Move(id, direction); err != nil {
+		b.setStatus(boardview.Message("No se pudo mover el sonido", err))
+		return
 	}
-	if result.Err != nil {
-		message += ": " + result.Err.Error()
-	}
-	b.setStatus(message)
+	b.rebuildSlots()
+	b.showSortMode()
 }
 
 func (b *board) openCapture(snd library.Sound) {
@@ -635,17 +613,8 @@ func (b *board) capWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 			pDestroyWindow.Call(hwnd)
 			return 0
 		}
-		if sc := captureWinShortcut(vk); sc != "" {
-			if other, taken := b.library.ByKey(sc); taken && other.ID != b.capSound.ID {
-				pSetWindowTextW.Call(b.capErr, uintptr(unsafe.Pointer(u16(fmt.Sprintf("Ya asignado a %s", other.Name)))))
-				return 0
-			}
-			b.capSound.Key = sc
-			if err := b.library.Update(b.capSound); err == nil {
-				b.rebuildSlots()
-				b.setStatus(fmt.Sprintf("Atajo %s asignado a %s", library.FormatKey(sc), b.capSound.Name))
-				pDestroyWindow.Call(hwnd)
-			}
+		if key := input.WindowShortcut(vk); key != "" {
+			b.assignShortcut(hwnd, key)
 		}
 		return 0
 	case wmCtlColorSt:
@@ -664,11 +633,7 @@ func (b *board) capWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		case idCapCancel:
 			pDestroyWindow.Call(hwnd)
 		case idCapClear:
-			b.capSound.Key = ""
-			_ = b.library.Update(b.capSound)
-			b.rebuildSlots()
-			b.setStatus("Atajo quitado de " + b.capSound.Name)
-			pDestroyWindow.Call(hwnd)
+			b.assignShortcut(hwnd, "")
 		}
 		return 0
 	case wmDestroy:
@@ -678,6 +643,19 @@ func (b *board) capWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 	}
 	r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(uMsg), wParam, lParam)
 	return r
+}
+
+func (b *board) assignShortcut(hwnd uintptr, key string) {
+	id := b.capSound.ID
+	sound, err := b.library.AssignShortcut(id, key)
+	if err != nil {
+		message := boardview.ShortcutError(err)
+		pSetWindowTextW.Call(b.capErr, uintptr(unsafe.Pointer(u16(message))))
+		return
+	}
+	b.rebuildSlots()
+	b.setStatus(boardview.ShortcutMessage(sound))
+	pDestroyWindow.Call(hwnd)
 }
 
 func (b *board) openSettings() {
@@ -711,14 +689,10 @@ func (b *board) openSettings() {
 	pMoveWindow.Call(sortTitle, 20, 92, 180, 24, 1)
 	b.setSort = b.mkCtrl("COMBOBOX", "", cbsDropDownL, idSetSort, dlg, b.fontNorm)
 	pMoveWindow.Call(b.setSort, 210, 90, 230, 140, 1)
-	modes := []string{"Manual", "Nombre (A-Z)", "Más recientes", "Más antiguos"}
-	keys := []string{"manual", "name", "recent", "oldest"}
-	for i, m := range modes {
-		pSendMessageW.Call(b.setSort, cbAddString, 0, uintptr(unsafe.Pointer(u16(m))))
-		if keys[i] == b.settings.SortMode {
-			pSendMessageW.Call(b.setSort, cbSetCurSel, uintptr(i), 0)
-		}
+	for _, option := range boardview.SortOptions() {
+		pSendMessageW.Call(b.setSort, cbAddString, 0, uintptr(unsafe.Pointer(u16(option.Label))))
 	}
+	b.showSortMode()
 
 	asTitle := b.mkCtrl("STATIC", "Carpeta de audios (copia interna):", ssLeft, 0, dlg, b.fontBold)
 	pMoveWindow.Call(asTitle, 20, 136, 420, 22, 1)
@@ -736,6 +710,17 @@ func (b *board) openSettings() {
 	pMoveWindow.Call(clsBtn, 344, 256, 96, 32, 1)
 }
 
+func (b *board) showSortMode() {
+	if b.setSort != 0 {
+		for i, option := range boardview.SortOptions() {
+			if option.Mode == b.library.SortMode() {
+				pSendMessageW.Call(b.setSort, cbSetCurSel, uintptr(i), 0)
+				return
+			}
+		}
+	}
+}
+
 func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uintptr {
 	switch uMsg {
 	case wmCtlColorSt, wmCtlColorBtn:
@@ -751,18 +736,24 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		switch id {
 		case idSetGlobal:
 			chk, _, _ := pSendMessageW.Call(b.setGlobal, bmGetCheck, 0, 0)
-			b.settings.GlobalHotkeys = chk == bstChecked
-			_ = b.library.SaveSettings(b.settings)
-			b.restartInput()
+			next := b.settings
+			next.GlobalHotkeys = chk == bstChecked
+			if err := next.Save(b.library.Dir()); err != nil {
+				b.setStatus(boardview.Message("No se pudieron guardar los ajustes", err))
+				pSendMessageW.Call(b.setGlobal, bmSetCheck, chk^bstChecked, 0)
+			} else {
+				b.settings = next
+				b.restartInput()
+			}
 		case idSetSort:
 			if code == cbnSelChange {
 				sel, _, _ := pSendMessageW.Call(b.setSort, cbGetCurSel, 0, 0)
-				keys := []string{"manual", "name", "recent", "oldest"}
-				if int(sel) >= 0 && int(sel) < len(keys) {
-					b.settings.SortMode = keys[sel]
-					_ = b.library.SaveSettings(b.settings)
-					if b.settings.SortMode != "manual" {
-						_ = b.library.SortBy(b.settings.SortMode)
+				options := boardview.SortOptions()
+				if sel < uintptr(len(options)) {
+					if err := b.library.SortBy(options[sel].Mode); err != nil {
+						b.setStatus(boardview.Message("No se pudo cambiar el orden", err))
+						b.showSortMode()
+					} else {
 						b.rebuildSlots()
 					}
 				}
@@ -777,6 +768,7 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		return 0
 	case wmDestroy:
 		b.setDlg = 0
+		b.setSort = 0
 		b.setDiagLbl = 0
 		return 0
 	}
@@ -789,7 +781,7 @@ func (b *board) restartInput() {
 	if !b.settings.GlobalHotkeys {
 		return
 	}
-	be := input.NewBackend("rawinput")
+	be := input.NewBackend(b.settings.InputBackend)
 	inCtx, cancel := context.WithCancel(b.ctx)
 	b.mu.Lock()
 	b.inputCancel = cancel
@@ -815,61 +807,14 @@ func (b *board) stopInput() {
 	}
 }
 
-func (b *board) playSound(snd library.Sound) {
-	path := b.library.Path(snd)
-	if _, err := os.Stat(path); err != nil {
-		b.setStatus("No se pudo abrir " + snd.Name)
-		return
-	}
-	b.stopPlayback()
-	b.activeID = snd.ID
-	b.setStatus("Reproduciendo: " + snd.Name)
-
-	// Prefer WASAPI for 48kHz 16-bit WAV, fallback to winmm MCI for MP3/OGG/other WAVs.
-	if strings.EqualFold(snd.Ext, ".wav") {
-		if clip, err := audio.LoadWAV(path); err == nil {
-			w, err := windows.StartWorker(clip, false, func() {
-				select {
-				case b.doneEvents <- struct{}{}:
-					pPostMessageW.Call(b.hwnd, wmAppWake, 0, 0)
-				default:
-				}
-			})
-			if err == nil {
-				b.mu.Lock()
-				b.worker = w
-				b.mu.Unlock()
-				if _, err := w.Play(); err == nil {
-					return
-				}
-			}
-		}
-	}
-
-	b.mu.Lock()
-	b.mciActive = true
-	b.mu.Unlock()
-	mciSend("close lesb_snd")
-	mciSend(fmt.Sprintf(`open "%s" alias lesb_snd`, path))
-	mciSend("play lesb_snd")
+func (b *board) playStatus(sound library.Sound, err error) {
+	b.setStatus(boardview.Message(boardview.PlayMessage(sound, err), err))
 }
 
-func (b *board) stopPlayback() {
-	b.mu.Lock()
-	w := b.worker
-	b.worker = nil
-	mci := b.mciActive
-	b.mciActive = false
-	b.mu.Unlock()
-	if w != nil {
-		_, _ = w.Stop()
-		_ = w.Close()
+func (b *board) playShortcut(key string) {
+	if sound, found, err := b.playback.PlayShortcut(key); found {
+		b.playStatus(sound, err)
 	}
-	if mci {
-		mciSend("stop lesb_snd")
-		mciSend("close lesb_snd")
-	}
-	b.activeID = 0
 }
 
 func (b *board) handleWake() {
@@ -883,118 +828,13 @@ func (b *board) handleWake() {
 				}
 			}
 			if !b.capturing {
-				if snd, ok := b.library.ByKey(ev.Shortcut); ok {
-					b.playSound(snd)
-				}
+				b.playShortcut(ev.Shortcut)
 			}
-		case <-b.doneEvents:
-			b.stopPlayback()
-			b.setStatus("Listo")
 		default:
+			if sound, err, finished := b.playback.Finished(); finished {
+				b.setStatus(boardview.Message(boardview.FinishMessage(sound, err), err))
+			}
 			return
 		}
 	}
-}
-
-func isKeyDown(vk int) bool {
-	s, _, _ := pGetKeyState.Call(uintptr(vk))
-	return (uint16(s) & 0x8000) != 0
-}
-
-func captureWinShortcut(vk uint16) string {
-	switch vk {
-	case 0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5:
-		return ""
-	}
-	base := winVKToName(vk)
-	if base == "" {
-		return ""
-	}
-	var parts []string
-	if isKeyDown(0x11) {
-		parts = append(parts, "ctrl")
-	}
-	if isKeyDown(0x12) {
-		parts = append(parts, "alt")
-	}
-	if isKeyDown(0x10) {
-		parts = append(parts, "shift")
-	}
-	if isKeyDown(0x5B) || isKeyDown(0x5C) {
-		parts = append(parts, "super")
-	}
-	parts = append(parts, base)
-	return strings.Join(parts, "+")
-}
-
-func winVKToName(vk uint16) string {
-	switch {
-	case vk >= 0x41 && vk <= 0x5A:
-		return string(rune('a' + (vk - 0x41)))
-	case vk >= 0x30 && vk <= 0x39:
-		return string(rune('0' + (vk - 0x30)))
-	case vk >= 0x70 && vk <= 0x7B:
-		return fmt.Sprintf("f%d", vk-0x70+1)
-	case vk >= 0x60 && vk <= 0x69:
-		return fmt.Sprintf("kp_%d", vk-0x60)
-	}
-	switch vk {
-	case 0x20:
-		return "space"
-	case 0x09:
-		return "tab"
-	case 0x2D:
-		return "insert"
-	case 0x2E:
-		return "delete"
-	case 0x24:
-		return "home"
-	case 0x23:
-		return "end"
-	case 0x21:
-		return "pageup"
-	case 0x22:
-		return "pagedown"
-	case 0x26:
-		return "up"
-	case 0x28:
-		return "down"
-	case 0x25:
-		return "left"
-	case 0x27:
-		return "right"
-	case 0x6A:
-		return "kp_mul"
-	case 0x6B:
-		return "kp_add"
-	case 0x6D:
-		return "kp_sub"
-	case 0x6E:
-		return "kp_dec"
-	case 0x6F:
-		return "kp_div"
-	case 0xBA:
-		return ";"
-	case 0xBB:
-		return "="
-	case 0xBC:
-		return ","
-	case 0xBD:
-		return "-"
-	case 0xBE:
-		return "."
-	case 0xBF:
-		return "/"
-	case 0xC0:
-		return "`"
-	case 0xDB:
-		return "["
-	case 0xDC:
-		return "\\"
-	case 0xDD:
-		return "]"
-	case 0xDE:
-		return "'"
-	}
-	return ""
 }

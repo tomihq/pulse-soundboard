@@ -24,18 +24,19 @@ const (
 )
 
 var (
-	user32                = syscall.NewLazyDLL("user32.dll")
-	kernel32              = syscall.NewLazyDLL("kernel32.dll")
-	registerClassExW      = user32.NewProc("RegisterClassExW")
-	createWindowExW       = user32.NewProc("CreateWindowExW")
-	destroyWindow         = user32.NewProc("DestroyWindow")
-	defWindowProcW        = user32.NewProc("DefWindowProcW")
-	registerRawInputDevs  = user32.NewProc("RegisterRawInputDevices")
-	getRawInputData       = user32.NewProc("GetRawInputData")
-	getMessageW           = user32.NewProc("GetMessageW")
-	dispatchMessageW      = user32.NewProc("DispatchMessageW")
-	postMessageW          = user32.NewProc("PostMessageW")
-	getModuleHandleW      = kernel32.NewProc("GetModuleHandleW")
+	user32               = syscall.NewLazyDLL("user32.dll")
+	kernel32             = syscall.NewLazyDLL("kernel32.dll")
+	registerClassExW     = user32.NewProc("RegisterClassExW")
+	createWindowExW      = user32.NewProc("CreateWindowExW")
+	destroyWindow        = user32.NewProc("DestroyWindow")
+	defWindowProcW       = user32.NewProc("DefWindowProcW")
+	registerRawInputDevs = user32.NewProc("RegisterRawInputDevices")
+	getRawInputData      = user32.NewProc("GetRawInputData")
+	getMessageW          = user32.NewProc("GetMessageW")
+	dispatchMessageW     = user32.NewProc("DispatchMessageW")
+	postMessageW         = user32.NewProc("PostMessageW")
+	getKeyState          = user32.NewProc("GetKeyState")
+	getModuleHandleW     = kernel32.NewProc("GetModuleHandleW")
 )
 
 type wndClassExW struct {
@@ -82,13 +83,13 @@ type rawInput struct {
 }
 
 type msg struct {
-	hwnd    uintptr
-	message uint32
-	wParam  uintptr
-	lParam  uintptr
-	time    uint32
-	ptX     int32
-	ptY     int32
+	hwnd     uintptr
+	message  uint32
+	wParam   uintptr
+	lParam   uintptr
+	time     uint32
+	ptX      int32
+	ptY      int32
 	lPrivate uint32
 }
 
@@ -148,7 +149,7 @@ func (b *RawInputBackend) Start(ctx context.Context, onEvent func(KeyEvent)) err
 				if repeat {
 					return 0
 				}
-				if shortcut := formatWinVKey(vk, &down); shortcut != "" {
+				if shortcut := formatWinVKey(vk, func(key uint16) bool { return down[key] }); shortcut != "" {
 					onEvent(KeyEvent{
 						Shortcut: shortcut,
 						Pressed:  true,
@@ -214,7 +215,15 @@ func (b *RawInputBackend) Start(ctx context.Context, onEvent func(KeyEvent)) err
 	return nil
 }
 
-func formatWinVKey(vk uint16, down *[256]bool) string {
+// WindowShortcut translates a key event using the focused window's modifier state.
+func WindowShortcut(vk uint16) string {
+	return formatWinVKey(vk, func(key uint16) bool {
+		state, _, _ := getKeyState.Call(uintptr(key))
+		return uint16(state)&0x8000 != 0
+	})
+}
+
+func formatWinVKey(vk uint16, down func(uint16) bool) string {
 	// Skip pure modifier keys as standalone triggers.
 	switch vk {
 	case 0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5:
@@ -225,16 +234,16 @@ func formatWinVKey(vk uint16, down *[256]bool) string {
 		return ""
 	}
 	var parts []string
-	if down[0x11] || down[0xA2] || down[0xA3] {
+	if down(0x11) || down(0xA2) || down(0xA3) {
 		parts = append(parts, "ctrl")
 	}
-	if down[0x12] || down[0xA4] || down[0xA5] {
+	if down(0x12) || down(0xA4) || down(0xA5) {
 		parts = append(parts, "alt")
 	}
-	if down[0x10] || down[0xA0] || down[0xA1] {
+	if down(0x10) || down(0xA0) || down(0xA1) {
 		parts = append(parts, "shift")
 	}
-	if down[0x5B] || down[0x5C] {
+	if down(0x5B) || down(0x5C) {
 		parts = append(parts, "super")
 	}
 	parts = append(parts, base)

@@ -21,7 +21,10 @@ func TestImportReportsSkippedFilesAndPersistsSuccessfulImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := lib.Import([]string{first, filepath.Join(source, "missing.mp3"), "", second}, "name")
+	if err := lib.SortBy(SortName); err != nil {
+		t.Fatal(err)
+	}
+	result := lib.Import([]string{first, filepath.Join(source, "missing.mp3"), "", second})
 	if len(result.Sounds) != 2 || result.Skipped != 2 || !errors.Is(result.Err, os.ErrNotExist) {
 		t.Fatalf("unexpected import result: %+v", result)
 	}
@@ -111,13 +114,58 @@ func TestLibraryPersistsEditsAndKeepsOriginalWhenRemoving(t *testing.T) {
 		t.Fatalf("unexpected order after Move: %+v", sounds)
 	}
 
-	s := reopened.LoadSettings()
-	s.InputBackend = "portal"
-	s.SortMode = "name"
-	if err := reopened.SaveSettings(s); err != nil {
-		t.Fatalf("SaveSettings failed: %v", err)
+}
+
+func TestLegacySortAndManualMoveArePersisted(t *testing.T) {
+	dir := t.TempDir()
+	legacy := `{"next_id":3,"sounds":[{"id":1,"name":"Zeta","extension":".wav","volume":100},{"id":2,"name":"Alpha","extension":".wav","volume":100}]}`
+	if err := os.WriteFile(filepath.Join(dir, "library.json"), []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if got := reopened.LoadSettings(); got.InputBackend != "portal" || got.SortMode != "name" {
-		t.Fatalf("loaded settings mismatch: %+v", got)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"sort_mode":"name"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.SortMode() != SortName || lib.Sounds()[0].ID != 2 {
+		t.Fatalf("legacy mode and order = %s, %v", lib.SortMode(), lib.Sounds())
+	}
+	if err := lib.Move(1, -1); err != nil {
+		t.Fatal(err)
+	}
+	lib, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.SortMode() != SortManual || lib.Sounds()[0].ID != 1 {
+		t.Fatalf("saved mode and order = %s, %v", lib.SortMode(), lib.Sounds())
+	}
+}
+
+func TestShortcutConflictReportsTheExistingOwner(t *testing.T) {
+	dir := t.TempDir()
+	catalog := `{"next_id":3,"sounds":[{"id":1,"name":"First","extension":".wav","volume":100},{"id":2,"name":"Second","extension":".wav","volume":100}]}`
+	if err := os.WriteFile(filepath.Join(dir, "library.json"), []byte(catalog), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []int{1, 2} {
+		if _, err := lib.AssignShortcut(owner, "Ctrl+F9"); err != nil {
+			t.Fatal(err)
+		}
+		other := 3 - owner
+		_, err := lib.AssignShortcut(other, "ctrl+f9")
+		var conflict *ShortcutConflict
+		if !errors.As(err, &conflict) || conflict.AssignedTo.ID != owner {
+			t.Fatalf("conflict assigning sound %d: %v", other, err)
+		}
+		if _, err := lib.AssignShortcut(owner, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
