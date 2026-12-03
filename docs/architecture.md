@@ -2,6 +2,14 @@
 
 The Windows x64 console prototype plays one predecoded clip with global shortcuts and WASAPI. Ubuntu has a GTK 3 window and a terminal interface for the shared local sound library. Validate the idle execution model on Windows before starting its GUI.
 
+## Desktop architecture rule
+
+Shared Go packages own domain state and application workflows. They validate inputs, apply product rules, manage state transitions, and return the results the interface needs to display. This includes library imports, shortcut conflicts, clip edits, volume calculation, and playback policies. Reuse the existing shared implementation when adding or changing behavior. If both desktops need the same logic, implement it once in a shared package and call it from both.
+
+The GTK and Win32 interfaces handle layout, native controls, and event translation. They hand user actions to the shared API and render the resulting state and errors. For example, each file picker provides selected paths to the shared library import operation, which copies and sorts the sounds and reports skipped files.
+
+Platform integrations handle OS-specific operations such as file pickers, global hotkey registration, audio device discovery, and audio output. Shared logic accesses these services through interfaces where needed. Test product behavior in the shared packages and test native event handling and OS integration in the platform adapters.
+
 ## Platform boundaries
 
 - `internal/playback` owns decoded stereo PCM and per-playback cursors. It has no device, input, filesystem or process dependencies.

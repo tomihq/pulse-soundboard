@@ -37,3 +37,7 @@ Get the latest build from **[GitHub Releases](https://github.com/tomihq/live-eng
 ## Using with OBS
 
 In OBS, capture your system **Desktop Audio** (or add an **Audio Output Capture** source for your playback device). Record a quick test clip while your game is focused to confirm both the game and your soundboard are audible.
+
+## Architecture
+
+Implement each product rule once in shared Go code. The Linux and Windows desktop adapters call the shared API and render its results. [Desktop architecture rules](docs/architecture.md#desktop-architecture-rule)
