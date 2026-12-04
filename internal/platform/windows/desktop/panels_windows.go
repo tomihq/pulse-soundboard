@@ -122,6 +122,11 @@ func (b *board) openEdit(sound library.Sound) {
 }
 
 func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	if hwnd == b.updateUI.window {
+		if b.updateMessage(message, wParam) {
+			return 0
+		}
+	}
 	switch message {
 	case wmCtlColorSt, wmCtlColorEdit, wmCtlColorListBox:
 		pSetBkMode.Call(wParam, 1)

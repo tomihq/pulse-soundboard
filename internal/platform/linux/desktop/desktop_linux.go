@@ -29,6 +29,7 @@ import (
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/linux"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
+	"github.com/tomihq/live-engine-soundboard/internal/update"
 	"github.com/tomihq/live-engine-soundboard/internal/version"
 )
 
@@ -48,6 +49,7 @@ type board struct {
 	settings   input.Settings
 	lastStatus boardview.Status
 	lastKey    i18n.Message
+	updater    *update.Desktop
 
 	inputMu      sync.Mutex
 	inputCancel  context.CancelFunc
@@ -76,6 +78,21 @@ func Run(ctx context.Context) error {
 		return startError(i18n.English, err)
 	}
 	defer lock.Close()
+	target := update.InstalledTarget()
+	store, _ := update.Open(lib.Dir())
+	if store != nil {
+		path, pendingErr := store.BootPackage(target, version.Version)
+		if pendingErr == nil && path != "" {
+			if pendingErr = target.Install(path); pendingErr == nil {
+				_ = store.Clear()
+				_ = lock.Close()
+				return target.Restart()
+			}
+		}
+		if pendingErr != nil {
+			_ = store.RecordInstallFailure()
+		}
+	}
 	settings := input.LoadSettings(lib.Dir())
 
 	player, err := linux.NewPlayer(playback.Clip{})
@@ -124,10 +141,32 @@ func Run(ctx context.Context) error {
 	}
 	b.restartInput()
 	b.pushSettingsToView()
+	b.updater = update.NewDesktop(ctx, store, target, version.Version, func() { C.board_notify(b.view) })
 	C.board_run(b.view)
 	b.stopInput()
 	b.playback.Shutdown()
 	b.workers.Wait()
+	install, restart := b.updater.Stop()
+	if install && ctx.Err() == nil && store != nil {
+		path, _, err := store.Pending()
+		if err == nil && path != "" {
+			err = target.Install(path)
+			if err == nil {
+				_ = store.Clear()
+				if restart {
+					_ = lock.Close()
+					return target.Restart()
+				}
+			}
+		}
+		if err != nil {
+			_ = store.RecordInstallFailure()
+			if restart {
+				_ = lock.Close()
+				return target.Restart()
+			}
+		}
+	}
 	return nil
 }
 
@@ -201,6 +240,7 @@ func (b *board) syncTransport() {
 	C.free(unsafe.Pointer(label))
 	C.free(unsafe.Pointer(playing))
 	C.free(unsafe.Pointer(paused))
+	b.pollUpdate()
 }
 
 func (b *board) status(message i18n.Message, err error) {
@@ -700,6 +740,7 @@ checkPlayback:
 	}
 	b.syncEditor()
 	b.syncTransport()
+	b.pollUpdate()
 }
 
 func (b *board) showLastKey() {
@@ -747,6 +788,7 @@ func boardGoSetLanguage(handle C.uintptr_t, id *C.char) *C.char {
 	b.showStatus()
 	b.showLastKey()
 	b.pushSettingsToView()
+	b.syncUpdate()
 	return nil
 }
 

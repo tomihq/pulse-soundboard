@@ -58,6 +58,7 @@ Installed-Size: $installed_kb
 Homepage: https://github.com/tomihq/live-engine-soundboard
 Maintainer: tomihq
 Depends: pipewire, pipewire-bin, libc6 (>= 2.34), libgtk-3-0t64 | libgtk-3-0
+Recommends: pkexec
 Description: Lightweight offline soundboard for gaming and OBS
  Drag and drop audio files, assign shortcuts with LiveSplit-style key
  detection, and trigger clips without stealing keys from your game.

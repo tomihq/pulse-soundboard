@@ -54,6 +54,7 @@ const (
 	wmDropFiles   = 0x0233
 	wmApp         = 0x8000
 	wmAppWake     = wmApp + 1
+	wmAppUpdate   = wmApp + 2
 
 	dlgcWantAllKeys = 0x0004
 	swShow          = 5
@@ -105,6 +106,7 @@ var (
 	pIsDialogMessageW     = user32.NewProc("IsDialogMessageW")
 	pGetAncestor          = user32.NewProc("GetAncestor")
 	pGetForegroundWindow  = user32.NewProc("GetForegroundWindow")
+	pIsWindowVisible      = user32.NewProc("IsWindowVisible")
 	pGetFocus             = user32.NewProc("GetFocus")
 	pSetCapture           = user32.NewProc("SetCapture")
 	pReleaseCapture       = user32.NewProc("ReleaseCapture")

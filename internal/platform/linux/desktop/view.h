@@ -41,4 +41,8 @@ void board_set_last_key(BoardView *view, const char *label);
 void board_set_app_info(BoardView *view, const char *version, const char *repo_url);
 void board_set_icon(BoardView *view, const void *png_data, int png_len);
 
+void board_update(BoardView *view, const char *settings_label, int highlight, int enabled, int open,
+    int downloading, const char *title, const char *body, const char *primary, const char *secondary,
+    const char *skip, const char *icon, double progress);
+
 #endif

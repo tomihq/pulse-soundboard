@@ -167,3 +167,14 @@ window.soundboard {
   background-color: #a78bfa;
   border-color: #a78bfa;
 }
+.update-dialog .update-icon {
+  color: #a78bfa;
+  background: #211d36;
+  border-radius: 9px;
+  padding: 8px 13px;
+  font-size: 18px;
+}
+.update-dialog .update-title {
+  font-size: 16px;
+  font-weight: 700;
+}

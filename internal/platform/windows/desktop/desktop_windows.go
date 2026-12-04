@@ -16,6 +16,7 @@ import (
 	"github.com/tomihq/live-engine-soundboard/internal/input"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/windows"
+	"github.com/tomihq/live-engine-soundboard/internal/update"
 	"github.com/tomihq/live-engine-soundboard/internal/version"
 )
 
@@ -38,6 +39,7 @@ const (
 	idSetGitHub   = 4004
 	idSetClose    = 4005
 	idSetLanguage = 4006
+	idSetUpdate   = 4007
 	idSetTab      = 4010
 )
 
@@ -56,18 +58,21 @@ type localizedLabel struct {
 }
 
 type board struct {
-	ctx       context.Context
-	hInst     uintptr
-	hwnd      uintptr
-	gridHwnd  uintptr
-	btnImp    uintptr
-	btnStop   uintptr
-	btnPause  uintptr
-	btnVolume uintptr
-	btnSet    uintptr
-	lblStat   uintptr
-	lblVer    uintptr
-	lnkGH     uintptr
+	ctx          context.Context
+	hInst        uintptr
+	hwnd         uintptr
+	gridHwnd     uintptr
+	btnImp       uintptr
+	btnStop      uintptr
+	btnPause     uintptr
+	btnVolume    uintptr
+	btnSet       uintptr
+	lblStat      uintptr
+	lblVer       uintptr
+	lnkGH        uintptr
+	updater      *update.Desktop
+	updateUI     updateWidgets
+	updateButton uintptr
 
 	fontNorm uintptr
 	fontBold uintptr
@@ -131,6 +136,23 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
+	target := update.InstalledTarget()
+	store, _ := update.Open(lib.Dir())
+	if store != nil {
+		if store.InstallerRunning() {
+			return nil
+		}
+		store.CleanupHelper()
+		path, pendingErr := store.BootPackage(target, version.Version)
+		if pendingErr == nil && path != "" {
+			if pendingErr = store.ScheduleWindows(target, true); pendingErr == nil {
+				return nil
+			}
+		}
+		if pendingErr != nil {
+			_ = store.RecordInstallFailure()
+		}
+	}
 
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	b := &board{
@@ -191,6 +213,9 @@ func Run(ctx context.Context) error {
 
 	pShowWindow.Call(hwnd, swShow)
 	pUpdateWindow.Call(hwnd)
+	b.updater = update.NewDesktop(ctx, store, target, version.Version, func() {
+		pPostMessageW.Call(hwnd, wmAppUpdate, 0, 0)
+	})
 
 	go func() {
 		<-ctx.Done()
@@ -210,7 +235,7 @@ func Run(ctx context.Context) error {
 			b.playShortcut(input.WindowShortcut(uint16(m.wParam))) {
 			continue
 		}
-		if root != 0 && (root == b.hwnd || root == b.setDlg || root == b.editDlg || root == b.volumeDlg) {
+		if root != 0 && (root == b.hwnd || root == b.setDlg || root == b.editDlg || root == b.volumeDlg || root == b.updateUI.window) {
 			if handled, _, _ := pIsDialogMessageW.Call(root, uintptr(unsafe.Pointer(&m))); handled != 0 {
 				continue
 			}
@@ -221,6 +246,17 @@ func Run(ctx context.Context) error {
 
 	b.stopInput()
 	b.playback.Shutdown()
+	install, restart := b.updater.Stop()
+	if install && ctx.Err() == nil && store != nil {
+		if err := store.ScheduleWindows(target, restart); err != nil {
+			_ = store.RecordInstallFailure()
+			if restart {
+				pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16(b.t("update_failed_body")))), uintptr(unsafe.Pointer(u16(b.t("update_failed")))), mbOK|mbIconError)
+				_ = lock.Close()
+				return target.Restart()
+			}
+		}
+	}
 	return nil
 }
 
@@ -407,6 +443,7 @@ func (b *board) syncTransport() {
 		pInvalidateRect.Call(slot.play, 0, 1)
 	}
 	pInvalidateRect.Call(b.gridHwnd, 0, 1)
+	b.pollUpdate()
 }
 
 func winBool(enabled bool) uintptr {
@@ -459,6 +496,9 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		case idLinkGitHub:
 			openURL(version.RepoURL)
 		}
+		return 0
+	case wmAppUpdate:
+		b.pollUpdate()
 		return 0
 	case wmAppWake:
 		b.handleWake()
@@ -575,7 +615,7 @@ func (b *board) drawButton(dis *drawItemStruct, inGrid bool) {
 	fg := rgb(0xF3, 0xF3, 0xF6)
 	flags := uintptr(dtCenter | dtVCenter | dtSingle | dtEndEllip)
 	textArea := dis.rcItem
-	if dis.hwndItem == b.btnImp || dis.ctlID == idPanelSave {
+	if dis.hwndItem == b.btnImp || dis.ctlID == idPanelSave || dis.ctlID == idUpdatePrimary || (dis.ctlID == idSetUpdate && b.updateUI.highlight) {
 		background = b.brPrim
 	}
 	if dis.ctlID == uint32(idSetTab+b.settingsPage) {
@@ -857,6 +897,10 @@ func (b *board) openSettings() {
 	repo := b.mkCtrl("BUTTON", "GitHub", bsOwnerDraw|wsTabStop, idSetGitHub, dlg, b.fontSm)
 	moveControl(repo, 360, 226, 116, 31)
 	b.settingsPages[0] = append(b.settingsPages[0], repo)
+	b.updateButton = b.mkCtrl("BUTTON", b.t("update_check"), bsOwnerDraw|wsTabStop, idSetUpdate, dlg, b.fontSm)
+	moveControl(b.updateButton, 20, 264, 340, 34)
+	b.settingsPages[0] = append(b.settingsPages[0], b.updateButton)
+	b.syncUpdateButton()
 
 	localized(1, "playback_policy_heading", 20, 75, 450, b.fontBold)
 	localized(1, "playback_policy", 20, 108, 450, b.fontNorm)
@@ -945,6 +989,9 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 			}
 		case idSetAssets:
 			openURL(b.library.SoundsDir())
+		case idSetUpdate:
+			b.updater.Open()
+			b.syncUpdate()
 		case idSetGitHub:
 			openURL(version.RepoURL)
 		case idSetTab, idSetTab + 1, idSetTab + 2:
@@ -956,6 +1003,7 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 	case wmDestroy:
 		delete(b.localizedLabels, hwnd)
 		b.setDlg = 0
+		b.updateButton = 0
 		b.setSort = 0
 		b.setLanguage = 0
 		b.setDiagLbl = 0
@@ -1122,4 +1170,5 @@ func (b *board) changeLanguage() {
 	b.showCaptureError()
 	b.showStatus()
 	b.syncTransport()
+	b.syncUpdate()
 }

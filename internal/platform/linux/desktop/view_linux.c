@@ -42,6 +42,14 @@ struct BoardView {
     GtkWidget *version_label;
     GtkWidget *repo_link;
     GtkWidget *settings_dialog;
+    GtkWidget *update_dialog;
+    GtkWidget *update_title;
+    GtkWidget *update_body;
+    GtkWidget *update_progress;
+    GtkWidget *update_icon;
+    GtkWidget *update_primary;
+    GtkWidget *update_secondary;
+    GtkWidget *update_skip;
     GtkWidget *edit_dialog;
     GtkWidget *settings_status_label;
     GtkWidget *settings_diag_label;
@@ -68,6 +76,19 @@ static void refresh_labels(GtkWidget *widget, gpointer data) {
     if (GTK_IS_CONTAINER(widget)) {
         gtk_container_forall(GTK_CONTAINER(widget), refresh_labels, view);
     }
+}
+
+static void click_update(GtkWidget *button, gpointer data) {
+    BoardView *view = data;
+    boardGoUpdate(view->handle, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "update-action")));
+}
+
+static gboolean close_update(GtkWidget *dialog, GdkEvent *event, gpointer data) {
+    (void)dialog;
+    (void)event;
+    BoardView *view = data;
+    boardGoUpdate(view->handle, -1);
+    return TRUE;
 }
 
 static gboolean close_window(GtkWidget *window, GdkEvent *event, gpointer data) {
@@ -1041,6 +1062,12 @@ static void open_settings(GtkButton *button, gpointer data) {
     gtk_box_pack_start(GTK_BOX(about_row), gh_link, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(general), about_row, FALSE, FALSE, 0);
 
+    GtkWidget *update = gtk_button_new_with_label(tr(view, "update_check"));
+    gtk_widget_set_halign(update, GTK_ALIGN_END);
+    g_signal_connect(update, "clicked", G_CALLBACK(click_update), view);
+    gtk_box_pack_start(GTK_BOX(general), update, FALSE, FALSE, 0);
+    g_object_set_data(G_OBJECT(dialog), "update-button", update);
+
     view->settings_dialog = dialog;
     view->settings_status_label = st_lbl;
     view->settings_diag_label = diag_val;
@@ -1055,6 +1082,7 @@ static void open_settings(GtkButton *button, gpointer data) {
     g_signal_connect(dialog, "response", G_CALLBACK(gtk_widget_destroy), NULL);
     g_signal_connect(dialog, "destroy", G_CALLBACK(settings_destroyed), view);
     gtk_widget_show_all(dialog);
+    boardGoSyncUpdate(view->handle);
 }
 
 int board_init(const char *css, const char *app_name) {
@@ -1453,4 +1481,85 @@ void board_set_icon(BoardView *view, const void *png_data, int png_len) {
         }
     }
     g_object_unref(loader);
+}
+
+static GtkWidget *update_action(BoardView *view, GtkWidget *row, int action) {
+    GtkWidget *button = gtk_button_new();
+    g_object_set_data(G_OBJECT(button), "update-action", GINT_TO_POINTER(action));
+    g_signal_connect(button, "clicked", G_CALLBACK(click_update), view);
+    gtk_box_pack_end(GTK_BOX(row), button, FALSE, FALSE, 0);
+    return button;
+}
+
+static void create_update_dialog(BoardView *view) {
+    view->update_dialog = gtk_dialog_new();
+    GtkWindow *window = GTK_WINDOW(view->update_dialog);
+    gtk_window_set_transient_for(window, GTK_WINDOW(view->window));
+    gtk_window_set_destroy_with_parent(window, TRUE);
+    gtk_window_set_position(window, GTK_WIN_POS_CENTER_ON_PARENT);
+    gtk_window_set_default_size(window, 500, -1);
+    gtk_window_set_title(window, tr(view, "app_name"));
+    gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(window)), "settings-dialog");
+    gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(window)), "update-dialog");
+    g_signal_connect(window, "delete-event", G_CALLBACK(close_update), view);
+    GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(window));
+    gtk_container_set_border_width(GTK_CONTAINER(content), 22);
+    gtk_box_set_spacing(GTK_BOX(content), 14);
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    view->update_icon = gtk_label_new("↑");
+    gtk_style_context_add_class(gtk_widget_get_style_context(view->update_icon), "update-icon");
+    view->update_title = gtk_label_new(NULL);
+    gtk_style_context_add_class(gtk_widget_get_style_context(view->update_title), "update-title");
+    gtk_label_set_line_wrap(GTK_LABEL(view->update_title), TRUE);
+    gtk_box_pack_start(GTK_BOX(header), view->update_icon, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(header), view->update_title, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), header, FALSE, FALSE, 0);
+    view->update_progress = gtk_progress_bar_new();
+    gtk_box_pack_start(GTK_BOX(content), view->update_progress, FALSE, FALSE, 0);
+    view->update_body = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(view->update_body), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(view->update_body), TRUE);
+    gtk_box_pack_start(GTK_BOX(content), view->update_body, FALSE, FALSE, 0);
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    view->update_primary = update_action(view, row, 1);
+    gtk_style_context_add_class(gtk_widget_get_style_context(view->update_primary), "primary");
+    view->update_secondary = update_action(view, row, 2);
+    view->update_skip = update_action(view, row, 3);
+    gtk_box_set_child_packing(GTK_BOX(row), view->update_skip, FALSE, FALSE, 0, GTK_PACK_START);
+    gtk_style_context_add_class(gtk_widget_get_style_context(view->update_skip), "link");
+    gtk_box_pack_start(GTK_BOX(content), row, FALSE, FALSE, 0);
+    gtk_widget_show_all(content);
+}
+
+static void set_update_action(GtkWidget *button, const char *label) {
+    gtk_button_set_label(GTK_BUTTON(button), label);
+    gtk_widget_set_visible(button, *label != '\0');
+}
+
+void board_update(BoardView *view, const char *settings_label, int highlight, int enabled, int open,
+    int downloading, const char *title, const char *body, const char *primary, const char *secondary,
+    const char *skip, const char *icon, double progress) {
+    if (view->settings_dialog) {
+        GtkWidget *button = g_object_get_data(G_OBJECT(view->settings_dialog), "update-button");
+        GtkStyleContext *style = gtk_widget_get_style_context(button);
+        gtk_button_set_label(GTK_BUTTON(button), settings_label);
+        gtk_widget_set_sensitive(button, enabled);
+        if (highlight) gtk_style_context_add_class(style, "primary");
+        else gtk_style_context_remove_class(style, "primary");
+    }
+    if (!open) {
+        if (view->update_dialog) gtk_widget_hide(view->update_dialog);
+        return;
+    }
+    if (!view->update_dialog) create_update_dialog(view);
+    gtk_label_set_text(GTK_LABEL(view->update_title), title);
+    gtk_label_set_text(GTK_LABEL(view->update_body), body);
+    gtk_label_set_text(GTK_LABEL(view->update_icon), icon);
+    gtk_widget_set_visible(view->update_body, *body != '\0');
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(view->update_progress), progress);
+    gtk_widget_set_visible(view->update_progress, downloading);
+    set_update_action(view->update_primary, primary);
+    set_update_action(view->update_secondary, secondary);
+    set_update_action(view->update_skip, skip);
+    gtk_widget_show(view->update_dialog);
 }
