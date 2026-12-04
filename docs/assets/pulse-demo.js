@@ -7,7 +7,10 @@
   const editorTitle = editor.querySelector("h3");
   const clipSlider = editor.querySelector("#demo-clip-volume");
   const clipValue = editor.querySelector("#demo-clip-value");
-  const shortcutSelect = editor.querySelector("#demo-shortcut");
+  const shortcutValue = editor.querySelector("#demo-shortcut-value");
+  const captureButton = editor.querySelector("#demo-shortcut-capture");
+  const clearButton = editor.querySelector("#demo-shortcut-clear");
+  const shortcutFeedback = editor.querySelector("#demo-shortcut-feedback");
 
   const sine = (cycles) => Math.sin(2 * Math.PI * cycles);
   const decay = (time, rate) => Math.exp(-rate * time);
@@ -32,12 +35,27 @@
     buffer: null,
     voice: null,
   }));
-  const keys = pads.map((pad) => pad.key);
-  for (const key of keys) shortcutSelect.add(new Option(key, key));
+  const namedKeys = new Set([
+    "Tab", "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+  ]);
+  const keypadLabels = {
+    NumpadEnter: "Enter", NumpadAdd: "+", NumpadSubtract: "-",
+    NumpadMultiply: "*", NumpadDivide: "/", NumpadDecimal: ".",
+  };
+  const punctuationKeys = {
+    Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Semicolon: ";",
+    Quote: "'", Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Backquote: "`",
+  };
+  const keyLabels = {
+    Control: "Ctrl", Meta: "Super", Space: "Space", PageUp: "PgUp", PageDown: "PgDn",
+    ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+  };
 
   let context;
   let master;
   let editingPad;
+  let capturingShortcut = false;
   let frameId = null;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -113,26 +131,88 @@
     }
   }
 
+  function shortcutFromEvent(event) {
+    if (event.isComposing) return "";
+    let base = event.key;
+    if (/^Numpad[0-9]$/.test(event.code) || Object.hasOwn(keypadLabels, event.code)) {
+      base = event.code;
+    } else if (base === " ") {
+      base = "Space";
+    } else if (/^[a-z0-9]$/i.test(base)) {
+      base = base.toUpperCase();
+    } else if (!namedKeys.has(base) && !/^F(?:[1-9]|1[0-2])$/.test(base)) {
+      if (!Object.values(punctuationKeys).includes(base)) {
+        if (/^Digit[0-9]$/.test(event.code)) {
+          base = event.code.slice(-1);
+        } else {
+          base = Object.hasOwn(punctuationKeys, event.code) ? punctuationKeys[event.code] : "";
+        }
+      }
+      if (!base) return "";
+    }
+    return [
+      event.ctrlKey && "Control", event.altKey && "Alt",
+      event.shiftKey && "Shift", event.metaKey && "Meta", base,
+    ].filter(Boolean).join("+");
+  }
+
+  function formatShortcut(key) {
+    if (!key) return "No shortcut";
+    return key.split("+").map((part) => {
+      if (part.startsWith("Numpad")) return "Num " + (keypadLabels[part] ?? part.slice(-1));
+      return keyLabels[part] ?? part;
+    }).join(" + ");
+  }
+
   function refreshShortcut(pad) {
-    pad.trigger.querySelector("kbd").textContent = pad.key;
-    pad.trigger.setAttribute("aria-keyshortcuts", pad.key);
+    const badge = pad.trigger.querySelector("kbd");
+    badge.textContent = formatShortcut(pad.key);
+    badge.title = badge.textContent;
+    if (pad.key) {
+      // ARIA uses the key character for numpad shortcuts. The visual badge
+      // retains the physical-key distinction used by the demo.
+      const ariaKey = pad.key.replace(/Numpad(?:[0-9]|Enter|Add|Subtract|Multiply|Divide|Decimal)$/,
+        (part) => part === "NumpadAdd" ? "Plus" : keypadLabels[part] ?? part.slice(-1));
+      pad.trigger.setAttribute("aria-keyshortcuts", ariaKey);
+    } else {
+      pad.trigger.removeAttribute("aria-keyshortcuts");
+    }
+  }
+
+  function showClipShortcut() {
+    shortcutValue.textContent = formatShortcut(editingPad.key);
+    clearButton.hidden = !editingPad.key;
+  }
+
+  function stopCapturing(feedback = "") {
+    capturingShortcut = false;
+    captureButton.textContent = "Assign shortcut";
+    shortcutFeedback.textContent = feedback;
   }
 
   for (const pad of pads) {
-    pad.trigger.addEventListener("click", () => play(pad));
+    pad.trigger.addEventListener("click", () => {
+      pad.trigger.focus({ preventScroll: true });
+      play(pad);
+    });
     pad.options.addEventListener("click", () => {
       editingPad = pad;
       editorTitle.textContent = pad.name + " settings";
       clipSlider.value = Math.round(pad.volume * 100);
       clipValue.value = clipSlider.value + "%";
-      shortcutSelect.value = pad.key;
+      stopCapturing();
+      showClipShortcut();
       editor.showModal();
     });
   }
 
   demo.addEventListener("keydown", (event) => {
-    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || editor.open) return;
-    const pad = pads.find((item) => item.key === event.key);
+    if (event.repeat || editor.open || event.target.matches("input, select, textarea")) return;
+    const key = shortcutFromEvent(event);
+    // Preserve keyboard navigation and native button activation, as in Pulse.
+    if (!key || key === "Tab" || key.endsWith("+Tab") ||
+        (key === "Space" && event.target.closest("button, summary"))) return;
+    const pad = pads.find((item) => item.key === key);
     if (!pad) return;
     event.preventDefault();
     play(pad);
@@ -149,13 +229,51 @@
       editingPad.voice.gain.gain.setTargetAtTime(editingPad.volume, context.currentTime, .015);
     }
   });
-  shortcutSelect.addEventListener("change", () => {
-    const other = pads.find((pad) => pad.key === shortcutSelect.value);
-    if (other === editingPad) return;
-    other.key = editingPad.key;
-    editingPad.key = shortcutSelect.value;
-    refreshShortcut(other);
+  captureButton.addEventListener("click", () => {
+    if (capturingShortcut) {
+      stopCapturing();
+      return;
+    }
+    capturingShortcut = true;
+    captureButton.focus();
+    captureButton.textContent = "Listening…";
+    shortcutFeedback.textContent = "Press a key or combination. Esc cancels.";
+  });
+
+  captureButton.addEventListener("keydown", (event) => {
+    if (!capturingShortcut) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (event.key === "Escape") {
+      stopCapturing("Shortcut assignment canceled.");
+      return;
+    }
+    if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return;
+    const key = shortcutFromEvent(event);
+    if (!key) {
+      shortcutFeedback.textContent = "Unsupported key or shortcut. Try another key or press Esc.";
+      return;
+    }
+    const other = pads.find((pad) => pad !== editingPad && pad.key === key);
+    if (other) {
+      shortcutFeedback.textContent = formatShortcut(key) + " is already assigned to " + other.name + ".";
+      return;
+    }
+    editingPad.key = key;
     refreshShortcut(editingPad);
+    showClipShortcut();
+    stopCapturing("Shortcut assigned.");
+  });
+  captureButton.addEventListener("blur", () => {
+    if (capturingShortcut) stopCapturing();
+  });
+  clearButton.addEventListener("click", () => {
+    editingPad.key = "";
+    refreshShortcut(editingPad);
+    showClipShortcut();
+    captureButton.focus();
+    stopCapturing("Shortcut removed.");
   });
   reducedMotion.addEventListener("change", () => {
     if (!reducedMotion.matches && frameId === null) updateProgress();

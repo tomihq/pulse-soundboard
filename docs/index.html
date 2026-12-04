@@ -41,7 +41,7 @@
             </details>
           </header>
           <div class="board-body">
-            <p id="demo-help">Try Pulse. Play any pad or press F1–F8 while the board is focused.</p>
+            <p id="demo-help">Try Pulse. Play a pad or use its assigned shortcut while the board is focused.</p>
             <div class="pads">
               <article class="pad" data-clip="0">
                 <button class="pad-trigger" type="button" aria-keyshortcuts="F1">
@@ -107,8 +107,14 @@
               <h3 id="demo-editor-title">Clip settings</h3>
               <label for="demo-clip-volume">Clip volume <output id="demo-clip-value" for="demo-clip-volume">100%</output></label>
               <input id="demo-clip-volume" type="range" min="0" max="100" value="100">
-              <label for="demo-shortcut">Shortcut</label>
-              <select id="demo-shortcut"></select>
+              <div class="demo-shortcut">
+                <span>Shortcut <kbd id="demo-shortcut-value"></kbd></span>
+                <div class="demo-shortcut-actions">
+                  <button id="demo-shortcut-capture" class="button" type="button">Assign shortcut</button>
+                  <button id="demo-shortcut-clear" class="button" type="button">Remove shortcut</button>
+                </div>
+                <p id="demo-shortcut-feedback" role="status" aria-live="polite"></p>
+              </div>
               <button class="button primary" value="done">Done</button>
             </form>
           </dialog>

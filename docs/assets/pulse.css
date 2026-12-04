@@ -67,6 +67,7 @@ nav a:hover, .footer a:hover { color: var(--text); }
   border-radius: .45rem; border: 1px solid var(--line); background: #1c1a25;
 }
 .pad-options:hover, .demo-volume summary:hover { background: #302645; }
+.pad-meta kbd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pad.on { background: linear-gradient(135deg,#1a1730,#272040); border-color: var(--accent); }
 .pad.on::after {
   content: ""; position: absolute; pointer-events: none; inset: auto 0 0; height: 4px;
@@ -92,9 +93,12 @@ nav a:hover, .footer a:hover { color: var(--text); }
 .demo-editor { width: min(23rem, calc(100% - 2rem)); border-radius: 1rem; padding: 1.25rem; }
 .demo-editor::backdrop { background: #08060bcc; }
 .demo-editor form { display: grid; gap: .8rem; }
-.demo-editor select { font: inherit; padding: .45rem; border: 1px solid var(--line); border-radius: .45rem; }
-.demo-editor button { justify-self: end; }
-.board :is(button, input, summary, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.demo-editor form > button { justify-self: end; }
+.demo-shortcut > span { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.demo-shortcut-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .55rem; }
+.demo-shortcut-actions button { padding: .4rem .65rem; font-size: .88rem; }
+#demo-shortcut-feedback:not(:empty) { margin-top: .4rem; font-size: .88rem; color: var(--accent); }
+.board :is(button, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #demo-message { margin-top: .75rem; color: var(--accent); }
 .pad small { color: var(--muted); }
 .sound-icon, .feature-icon { color: var(--accent); font-size: 1.25rem; }
