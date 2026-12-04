@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Pulse is a lightweight soundboard for Windows and Linux. Trim clips, adjust their volumes, and play sounds with hotkeys.">
+  <meta name="theme-color" content="#0c0c0f">
+  <title>Pulse Soundboard — Your sounds. One keystroke away.</title>
+  <link rel="stylesheet" href="./assets/pulse.css">
+</head>
+<body>
+  <header class="site-header wrap">
+    <a href="./" class="brand" aria-label="Pulse home"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>pulse</a>
+    <nav aria-label="Main navigation">
+      <a href="#features">What it solves</a>
+      <a href="#how">How it works</a>
+      <a href="#performance">Performance</a>
+      <a href="https://github.com/tomihq/live-engine-soundboard">GitHub</a>
+    </nav>
+    <a class="button primary" href="#download">Download for free</a>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Your sounds.<br>One keystroke away.</h1>
+        <p>The lightweight soundboard for Windows and Linux. Drop in your clips, give them hotkeys, and play them while your game stays in focus.</p>
+        <div class="actions">
+          <a class="button primary" href="#download">Download for free</a>
+          <a class="button" href="#how">See how it works</a>
+        </div>
+      </div>
+      <div class="preview">
+        <figure class="board" aria-label="Illustration of the Pulse soundboard with eight pads and one clip playing">
+          <div class="titlebar"><span><span class="wave small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Pulse</span><span aria-hidden="true" class="window-icons">− □ ×</span></div>
+          <div class="board-body" aria-hidden="true">
+            <div class="toolbar"><span class="mock-import">Import audio…</span><span>Stop all</span><span>Pause</span><span class="mock-volume">Volume</span></div>
+            <div class="pads">
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F1</kbd></div><b>Intro</b><small>0:02</small></div>
+              <div class="pad on"><div><span class="sound-icon">♬</span><kbd>F2</kbd></div><b>Vine boom</b><small>Playing</small></div>
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F3</kbd></div><b>Metal pipe</b><small>0:02</small></div>
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F4</kbd></div><b>Bruh</b><small>0:02</small></div>
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F5</kbd></div><b>Airhorn</b><small>0:02</small></div>
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F6</kbd></div><b>Sad violin</b><small>0:02</small></div>
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F7</kbd></div><b>Wow</b><small>0:02</small></div>
+              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F8</kbd></div><b>Bonk</b><small>0:02</small></div>
+            </div>
+          </div>
+        </figure>
+        <a href="#performance" class="benchmark-note">See benchmark results</a>
+      </div>
+      <dl class="hero-stats">
+        <div><dt>Average idle CPU</dt><dd>0.04%</dd></div>
+        <div><dt>Average CPU under stress</dt><dd>3.67%</dd></div>
+        <div><dt>Peak RAM under stress</dt><dd>56.42 <small>MiB</small></dd></div>
+      </dl>
+      <p class="small-print">Pulse process on Ubuntu. CPU percentages are relative to one logical core.</p>
+    </section>
+
+    <section class="section" id="features">
+      <div class="wrap">
+        <p class="eyebrow">What it solves</p>
+        <h2>Keep your sounds ready for the stream.</h2>
+        <div class="feature-grid">
+          <article class="card"><span class="feature-icon" aria-hidden="true">✂</span><h3>Trim clips in Pulse</h3><p>Choose the start and end on the waveform, add fades, and preview the result.</p><div class="waveform" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+          <article class="card"><span class="feature-icon" aria-hidden="true">◔</span><h3>Give each sound its own level</h3><p>Balance each clip once. Use master volume to adjust the whole board.</p><div class="mix" aria-hidden="true"><span>Vine boom <b>80%</b></span><span>Metal pipe <b>28%</b></span><span>Sad violin <b>68%</b></span></div></article>
+          <article class="card"><span class="feature-icon" aria-hidden="true">▤</span><h3>Play sounds together</h3><p>Different clips can overlap. Hit the same clip again to restart it, or pause and stop playback from the board.</p><div class="chips" aria-hidden="true"><span>Overlap</span><span>Restart clip</span><span>Stop all</span></div></article>
+          <article class="card"><span class="feature-icon" aria-hidden="true">⌨</span><h3>One key per sound</h3><p>Assign a shortcut to each clip. Enable global shortcuts to trigger sounds while the board is minimized.</p><div class="chips" aria-hidden="true"><kbd>F1</kbd><kbd>F2</kbd><kbd>F3</kbd><kbd>Num 1</kbd></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="wrap">
+        <p class="eyebrow">How it works</p>
+        <h2>From file to live in four steps.</h2>
+        <ol class="steps">
+          <li><h3>Drag</h3><p>Drop WAV, MP3, or OGG files onto the board.</p></li>
+          <li><h3>Trim</h3><p>Keep the part you want to play.</p></li>
+          <li><h3>Set the volume</h3><p>Match it to the rest of your sounds.</p></li>
+          <li><h3>Assign a key</h3><p>Make that sound ready for your next stream.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section performance" id="performance">
+      <div class="wrap">
+        <p class="eyebrow">Performance</p>
+        <h2>Measured under load.</h2>
+        <p class="intro">Three 60-second stress runs with 12 simultaneous WAV clips and 6 triggers per second. Pulse ran on Ubuntu 25.04 with an AMD Ryzen 5 5500U and a virtual PipeWire output.</p>
+        <div class="performance-grid">
+          <div class="card metric"><span>Average CPU under stress</span><strong>3.67<small>%</small></strong><p>100% is one logical core</p></div>
+          <div class="card metric memory"><span>Peak RAM under stress</span><strong>56.42 <small>MiB</small></strong><p>Resident memory of the main Pulse process</p></div>
+        </div>
+        <div class="table-wrap" role="region" aria-labelledby="benchmark-table" tabindex="0">
+          <table>
+            <caption id="benchmark-table">Pulse process measurements</caption>
+            <thead><tr><th scope="col">Load</th><th scope="col">Average CPU</th><th scope="col">Peak CPU</th><th scope="col">Average RAM</th><th scope="col">Peak RAM</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Idle</th><td>0.04%</td><td>4.00%</td><td>49.53 MiB</td><td>49.59 MiB</td></tr>
+              <tr><th scope="row">Stress</th><td>3.67%</td><td>12.03%</td><td>54.85 MiB</td><td>56.42 MiB</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small-print">During stress, Pulse, its 12 playback processes, and the audio service together averaged 35.01% of one logical core, or 2.92% of the machine’s 12 logical processors.</p>
+        <div class="actions"><a class="text-link" href="./assets/pulse-stress-2026-12-04.csv" download>Download raw samples (CSV)</a><a class="text-link" href="https://github.com/tomihq/live-engine-soundboard/blob/main/docs/benchmarking.md">Project benchmark guide</a></div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap faq">
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions, answered.</h2>
+        <details><summary>Which systems can run Pulse?</summary><p>There’s a Windows x64 portable ZIP and two Ubuntu x64 packages, a .deb installer and a portable archive.</p></details>
+        <details><summary>What happens to my original audio files?</summary><p>Pulse copies imported files into its own library. You can trim and adjust clips while keeping the originals intact.</p></details>
+        <details><summary>How do I capture Pulse in OBS?</summary><p>Use Desktop Audio or add an Audio Output Capture source for the device playing your sounds. Record a short test to check the level.</p></details>
+        <details><summary>How do updates work?</summary><p>Pulse checks for updates when it opens. You choose whether to download and when to restart.</p></details>
+        <details><summary>Do I need an account?</summary><p>Pulse is free to download and works without an account.</p></details>
+      </div>
+    </section>
+
+    <section class="section download" id="download">
+      <div class="wrap">
+        <h2>Ready for your next stream.</h2>
+        <p>Download Pulse from GitHub Releases and drop in your first sound.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/tomihq/live-engine-soundboard/releases">Open downloads</a>
+          <a class="button" href="https://github.com/tomihq/live-engine-soundboard">View on GitHub</a>
+        </div>
+        <p class="small-print">Windows x64 (.zip) · Ubuntu x64 (.deb or .tar.gz)</p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap footer">
+    <a href="./" class="brand" aria-label="Pulse home"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>pulse</a>
+    <div><a href="#download">Downloads</a><a href="#performance">Performance</a><a href="#faq">FAQ</a><a href="https://github.com/tomihq/live-engine-soundboard/issues">Support</a></div>
+  </footer>
+</body>
+</html>
