@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#0c0c0f">
   <title>Pulse Soundboard — Your sounds. One keystroke away.</title>
   <link rel="stylesheet" href="./assets/pulse.css">
+  <script defer src="./assets/pulse-demo.js"></script>
 </head>
 <body>
   <header class="site-header wrap">
@@ -30,22 +31,88 @@
         </div>
       </div>
       <div class="preview">
-        <figure class="board" aria-label="Illustration of the Pulse soundboard with eight pads and one clip playing">
-          <div class="titlebar"><span><span class="wave small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Pulse</span><span aria-hidden="true" class="window-icons">− □ ×</span></div>
-          <div class="board-body" aria-hidden="true">
-            <div class="toolbar"><span class="mock-import">Import audio…</span><span>Stop all</span><span>Pause</span><span class="mock-volume">Volume</span></div>
+        <section class="board" id="pulse-demo" aria-labelledby="demo-title" aria-describedby="demo-help">
+          <header class="titlebar">
+            <h2 id="demo-title"><span class="wave small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Pulse</h2>
+            <details class="demo-volume">
+              <summary>Volume</summary>
+              <label for="demo-master">Master volume <output id="demo-master-value" for="demo-master">50%</output></label>
+              <input id="demo-master" type="range" min="0" max="100" value="50">
+            </details>
+          </header>
+          <div class="board-body">
+            <p id="demo-help">Try Pulse. Play any pad or press F1–F8 while the board is focused.</p>
             <div class="pads">
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F1</kbd></div><b>Intro</b><small>0:02</small></div>
-              <div class="pad on"><div><span class="sound-icon">♬</span><kbd>F2</kbd></div><b>Vine boom</b><small>Playing</small></div>
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F3</kbd></div><b>Metal pipe</b><small>0:02</small></div>
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F4</kbd></div><b>Bruh</b><small>0:02</small></div>
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F5</kbd></div><b>Airhorn</b><small>0:02</small></div>
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F6</kbd></div><b>Sad violin</b><small>0:02</small></div>
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F7</kbd></div><b>Wow</b><small>0:02</small></div>
-              <div class="pad"><div><span class="sound-icon">♬</span><kbd>F8</kbd></div><b>Bonk</b><small>0:02</small></div>
+              <article class="pad" data-clip="0">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F1">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F1</kbd></span>
+                  <strong>Intro</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Intro settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="1">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F2">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F2</kbd></span>
+                  <strong>Bass drop</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Bass drop settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="2">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F3">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F3</kbd></span>
+                  <strong>Metal hit</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Metal hit settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="3">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F4">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F4</kbd></span>
+                  <strong>Pop</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Pop settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="4">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F5">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F5</kbd></span>
+                  <strong>Airhorn</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Airhorn settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="5">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F6">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F6</kbd></span>
+                  <strong>Strings</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Strings settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="6">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F7">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F7</kbd></span>
+                  <strong>Chime</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Chime settings">⋯</button>
+              </article>
+              <article class="pad" data-clip="7">
+                <button class="pad-trigger" type="button" aria-keyshortcuts="F8">
+                  <span class="pad-meta"><span class="sound-icon" aria-hidden="true">♬</span><kbd>F8</kbd></span>
+                  <strong>Bonk</strong><small class="pad-status">Play</small>
+                </button>
+                <button class="pad-options" type="button" aria-label="Bonk settings">⋯</button>
+              </article>
             </div>
+            <p id="demo-message" role="status" hidden></p>
           </div>
-        </figure>
+          <dialog class="demo-editor" aria-labelledby="demo-editor-title">
+            <form method="dialog">
+              <h3 id="demo-editor-title">Clip settings</h3>
+              <label for="demo-clip-volume">Clip volume <output id="demo-clip-value" for="demo-clip-volume">100%</output></label>
+              <input id="demo-clip-volume" type="range" min="0" max="100" value="100">
+              <label for="demo-shortcut">Shortcut</label>
+              <select id="demo-shortcut"></select>
+              <button class="button primary" value="done">Done</button>
+            </form>
+          </dialog>
+        </section>
         <a href="#performance" class="benchmark-note">See benchmark results</a>
       </div>
       <dl class="hero-stats">
