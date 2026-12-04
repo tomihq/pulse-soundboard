@@ -20,6 +20,7 @@ type player struct {
 	cursor  playback.Cursor
 	running bool
 	paused  bool
+	repeat  []float32
 }
 
 func (p *player) play() error {
@@ -66,7 +67,7 @@ func (p *player) onRenderEvent() error {
 	if err != nil {
 		return err
 	}
-	if p.cursor.Exhausted() && padding == 0 {
+	if p.repeat == nil && p.cursor.Exhausted() && padding == 0 {
 		return p.stop()
 	}
 	capacity := p.stream.capacity()
@@ -77,6 +78,16 @@ func (p *player) onRenderEvent() error {
 }
 
 func (p *player) fill(frames uint32) error {
+	if p.repeat != nil && frames > 0 {
+		out := p.repeat[:int(frames)*playback.Channels]
+		for offset := 0; offset < len(out); {
+			if p.cursor.Exhausted() {
+				p.cursor.Rewind()
+			}
+			offset += copy(out[offset:], p.cursor.Next(uint32((len(out)-offset)/playback.Channels)))
+		}
+		return p.stream.write(out)
+	}
 	samples := p.cursor.Next(frames)
 	if len(samples) == 0 {
 		return nil

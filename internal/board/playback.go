@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tomihq/live-engine-soundboard/internal/audio"
+	"sync"
 
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
@@ -24,31 +26,46 @@ type PlaybackState struct {
 }
 
 type Playback struct {
-	ctx     context.Context
-	library *library.Library
-	output  StartFile
-	notify  func()
-	active  *playbackRun
+	ctx      context.Context
+	library  *library.Library
+	output   StartFile
+	notify   func()
+	active   *playbackRun
+	prepared StartPrepared
+	editor   *Editor
+	waves    map[string]audio.Waveform
+	cached   preparedClip
+	jobs     sync.WaitGroup
 }
 
 type playbackRun struct {
-	sound  library.Sound
-	output Output
-	paused bool
-	done   chan error
+	sound   library.Sound
+	output  Output
+	paused  bool
+	done    chan error
+	pending *preparation
+	preview bool
 }
 
 // NewPlayback creates playback state for one event loop. The output can report
 // completion from a background thread. Notify wakes the owning event loop.
-func NewPlayback(ctx context.Context, lib *library.Library, output StartFile, notify func()) *Playback {
-	return &Playback{ctx: ctx, library: lib, output: output, notify: notify}
+func NewPlayback(ctx context.Context, lib *library.Library, output StartFile, notify func(), prepared ...StartPrepared) *Playback {
+	p := &Playback{ctx: ctx, library: lib, output: output, notify: notify}
+	if len(prepared) > 0 {
+		p.prepared = prepared[0]
+	}
+	return p
 }
 
 func (p *Playback) State() PlaybackState {
 	if p.active == nil {
 		return PlaybackState{}
 	}
-	return PlaybackState{ActiveID: p.active.sound.ID, Paused: p.active.paused, CanPause: p.active.output.SetPaused != nil}
+	id := p.active.sound.ID
+	if p.active.preview {
+		id = 0
+	}
+	return PlaybackState{ActiveID: id, Paused: p.active.paused, CanPause: p.active.output.SetPaused != nil}
 }
 
 func (p *Playback) ActiveID() int { return p.State().ActiveID }
@@ -87,6 +104,9 @@ func (p *Playback) Play(sound library.Sound) error {
 		return err
 	}
 	gain := library.EffectiveGain(p.library.MasterVolume(), sound.Volume)
+	if sound.Region != (library.Region{}) {
+		return p.prepare(sound, path, gain, false)
+	}
 	return p.Start(sound, func(done func(error)) (Output, error) {
 		return p.output(p.ctx, path, gain, done)
 	})
@@ -115,12 +135,18 @@ func (p *Playback) Stop() {
 	if p.active != nil {
 		run := p.active
 		p.active = nil
-		run.output.Stop()
+		if run.pending != nil {
+			run.pending.cancel()
+			<-run.pending.finished
+		}
+		if run.output.Stop != nil {
+			run.output.Stop()
+		}
 	}
 }
 
 func (p *Playback) Remove(id int) error {
-	if p.ActiveID() == id {
+	if p.active != nil && p.active.sound.ID == id {
 		p.Stop()
 	}
 	return p.library.Remove(id)
@@ -130,6 +156,7 @@ func (p *Playback) Remove(id int) error {
 // sound cannot finish its replacement because each run owns its result channel.
 func (p *Playback) Finished() (library.Sound, error, bool) {
 	if p.active != nil {
+		p.pollPreparation()
 		select {
 		case err := <-p.active.done:
 			sound := p.active.sound

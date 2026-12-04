@@ -3,7 +3,6 @@ package audio
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 
@@ -32,85 +31,14 @@ func LoadWAV(path string) (playback.Clip, error) {
 }
 
 func decodeWAV(input io.ReaderAt, size int64) ([]float32, error) {
-	var header [12]byte
-	if _, err := input.ReadAt(header[:], 0); err != nil {
-		return nil, fmt.Errorf("read WAV header: %w", err)
-	}
-	if string(header[:4]) != "RIFF" || string(header[8:]) != "WAVE" {
-		return nil, errors.New("expected a RIFF/WAVE file")
-	}
-	end := int64(binary.LittleEndian.Uint32(header[4:8])) + 8
-	if end < 12 || end > size {
-		return nil, errors.New("invalid WAV container length")
-	}
-
-	var channels int
-	var dataOffset, dataSize int64
-	for pos := int64(12); pos < end; {
-		if end-pos < 8 {
-			return nil, errors.New("incomplete WAV chunk header")
+	var clip []float32
+	err := scanWave(input, size, true, func(_ int, channels int, block []float32) error {
+		for i := 0; i < len(block); i += channels {
+			clip = append(clip, block[i], block[i+channels-1])
 		}
-		var chunk [8]byte
-		if _, err := input.ReadAt(chunk[:], pos); err != nil {
-			return nil, err
-		}
-		length := int64(binary.LittleEndian.Uint32(chunk[4:]))
-		pos += 8
-		next := pos + length + length%2
-		if next > end {
-			return nil, errors.New("WAV chunk exceeds container length")
-		}
-		switch string(chunk[:4]) {
-		case "fmt ":
-			if length < 16 || channels != 0 {
-				return nil, errors.New("invalid WAV format chunk")
-			}
-			var format [16]byte
-			if _, err := input.ReadAt(format[:], pos); err != nil {
-				return nil, err
-			}
-			channels = int(binary.LittleEndian.Uint16(format[2:4]))
-			if binary.LittleEndian.Uint16(format[:2]) != 1 ||
-				binary.LittleEndian.Uint32(format[4:8]) != playback.SampleRate ||
-				binary.LittleEndian.Uint16(format[14:16]) != 16 ||
-				(channels != 1 && channels != playback.Channels) ||
-				int(binary.LittleEndian.Uint16(format[12:14])) != channels*2 {
-				return nil, errors.New("expected 48 kHz PCM16 WAV with one or two channels")
-			}
-		case "data":
-			if dataOffset != 0 {
-				return nil, errors.New("duplicate WAV data chunk")
-			}
-			dataOffset, dataSize = pos, length
-		}
-		pos = next
-	}
-
-	if channels == 0 || dataSize == 0 || dataSize%int64(channels*2) != 0 {
-		return nil, errors.New("WAV is missing complete PCM frames")
-	}
-	frameCount := dataSize / int64(channels*2)
-	if frameCount > playback.SampleRate*60 {
-		return nil, errors.New("WAV exceeds the prototype's 60 second limit")
-	}
-	frames := int(frameCount)
-	reader := io.NewSectionReader(input, dataOffset, dataSize)
-	clip := make([]float32, frames*playback.Channels)
-	var block [4096]byte
-	for frame := 0; frame < frames; {
-		count := min(len(block)/(channels*2), frames-frame)
-		if _, err := io.ReadFull(reader, block[:count*channels*2]); err != nil {
-			return nil, fmt.Errorf("read WAV samples: %w", err)
-		}
-		for i := range count {
-			source := i * channels * 2
-			dest := (frame + i) * playback.Channels
-			clip[dest] = pcm16(block[source:])
-			clip[dest+1] = pcm16(block[source+(channels-1)*2:])
-		}
-		frame += count
-	}
-	return clip, nil
+		return nil
+	})
+	return clip, err
 }
 
 func pcm16(sample []byte) float32 {

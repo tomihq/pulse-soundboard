@@ -26,10 +26,12 @@ GOOS=linux CGO_ENABLED=1 go build -trimpath -ldflags "$ldflags" -o "$stage/$linu
 GOOS=windows go build -trimpath -ldflags "$win_ldflags" -o "$stage/$windows_binary" ./cmd/soundboard
 GOOS=windows go build -trimpath -ldflags "$win_ldflags -H windowsgui" -o "$stage/$windows_ui" ./cmd/soundboard-ui
 
-tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary"
+install -m644 packaging/THIRD-PARTY-LICENSES.txt "$stage/THIRD-PARTY-LICENSES.txt"
+tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary" THIRD-PARTY-LICENSES.txt
 install -Dm755 "$stage/$windows_ui" "$stage/windows/Pulse Soundboard.exe"
 install -m644 packaging/LEEME-Windows.txt "$stage/windows/LEEME.txt"
-(cd "$stage/windows" && zip -q "../$windows_archive" "Pulse Soundboard.exe" LEEME.txt)
+install -m644 packaging/THIRD-PARTY-LICENSES.txt "$stage/windows/THIRD-PARTY-LICENSES.txt"
+(cd "$stage/windows" && zip -q "../$windows_archive" "Pulse Soundboard.exe" LEEME.txt THIRD-PARTY-LICENSES.txt)
 
 pkg="$stage/deb"
 install -Dm755 "$stage/$linux_binary" "$pkg/usr/bin/live-engine-soundboard"
@@ -40,6 +42,7 @@ install -Dm644 packaging/assets/icon.png \
     "$pkg/usr/share/icons/hicolor/256x256/apps/live-engine-soundboard.png"
 install -Dm644 packaging/live-engine-soundboard.metainfo.xml \
     "$pkg/usr/share/metainfo/live-engine-soundboard.metainfo.xml"
+install -Dm644 packaging/THIRD-PARTY-LICENSES.txt "$pkg/usr/share/doc/live-engine-soundboard/THIRD-PARTY-LICENSES.txt"
 installed_kb=$(du -sk "$pkg" | cut -f1)
 mkdir -p "$pkg/DEBIAN"
 cat > "$pkg/DEBIAN/control" <<CONTROL

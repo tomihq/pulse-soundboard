@@ -22,6 +22,7 @@ type Sound struct {
 	Ext     string `json:"extension"`
 	Key     string `json:"key,omitempty"`
 	Volume  int    `json:"volume"`
+	Region
 }
 
 type catalog struct {
@@ -417,6 +418,11 @@ func (s Sound) validate() error {
 	}
 	if s.Key != "" && !ValidKey(s.Key) {
 		return errors.New("tecla o combinación no soportada")
+	}
+	if s.Region != (Region{}) {
+		if _, err := s.Region.Bounds(2147483647); err != nil {
+			return err
+		}
 	}
 	return validateVolume(s.Volume)
 }

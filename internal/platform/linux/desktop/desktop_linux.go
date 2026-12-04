@@ -93,7 +93,7 @@ func Run(ctx context.Context) error {
 	defer C.board_free(b.view)
 	b.playback = appboard.NewPlayback(ctx, lib, player.StartFile, func() {
 		C.board_notify(b.view)
-	})
+	}, player.StartPrepared)
 
 	signalHandled := make(chan struct{})
 	stopSignal := context.AfterFunc(ctx, func() {
@@ -119,7 +119,7 @@ func Run(ctx context.Context) error {
 	b.pushSettingsToView()
 	C.board_run(b.view)
 	b.stopInput()
-	b.playback.Stop()
+	b.playback.Shutdown()
 	b.workers.Wait()
 	return nil
 }
@@ -445,7 +445,10 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 		} else {
 			name := C.CString(sound.Name)
 			info := C.CString(boardview.EditorDetails(sound))
-			C.board_open_edit(b.view, id, name, info, C.int(sound.Volume), C.int(b.library.MasterVolume()), C.int(library.MaxVolume))
+			b.playback.OpenEditor(sound)
+			C.board_open_edit(b.view, id, name, info, C.int(sound.Volume), C.int(b.library.MasterVolume()), C.int(library.MaxVolume),
+				C.int(sound.Start), C.int(sound.End), C.int(sound.In), C.int(sound.Out), boolInt(sound.Loop))
+			b.syncEditor()
 			C.free(unsafe.Pointer(name))
 			C.free(unsafe.Pointer(info))
 		}
@@ -477,17 +480,82 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 	}
 }
 
-//export boardGoEditSound
-func boardGoEditSound(handle C.uintptr_t, id C.int64_t, name *C.char, level C.int) *C.char {
-	b := cgo.Handle(handle).Value().(*board)
-	sound, err := b.library.EditSound(int(id), C.GoString(name), int(level))
-	if err != nil {
-		return C.CString(boardview.Message("No se pudo guardar", err))
+func boolInt(value bool) C.int {
+	if value {
+		return 1
 	}
-	b.showSounds()
-	b.syncBackendShortcuts()
-	b.status("Cambios guardados: "+sound.Name, nil)
+	return 0
+}
+
+func (b *board) syncEditor() {
+	e, ready := b.playback.EditorResult()
+	if !ready {
+		return
+	}
+	if e.Err != nil {
+		msg := C.CString(e.Err.Error())
+		C.board_editor_audio(b.view, 0, nil, 0, msg)
+		C.free(unsafe.Pointer(msg))
+		return
+	}
+	C.board_editor_audio(b.view, C.int(e.Wave.Duration), (*C.float)(unsafe.Pointer(&e.Wave.Peaks[0])), C.int(len(e.Wave.Peaks)), nil)
+	C.board_editor_preview(b.view, boolInt(b.playback.Previewing()))
+}
+
+//export boardGoRegion
+func boardGoRegion(handle C.uintptr_t, action C.int, name *C.char, level C.int, start, end, in, out *C.char, loop C.int) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	if action == 2 {
+		b.playback.CloseEditor()
+		return nil
+	}
+	if action == 1 && b.playback.Previewing() {
+		b.playback.StopPreview()
+		b.syncEditor()
+		return nil
+	}
+	region, err := boardview.ParseRegion(C.GoString(start), C.GoString(end), C.GoString(in), C.GoString(out), loop != 0)
+	if err != nil {
+		return C.CString(err.Error())
+	}
+	if action == 1 {
+		err = b.playback.Preview(region, int(level))
+		b.syncEditor()
+		b.syncTransport()
+	} else {
+		var sound library.Sound
+		sound, err = b.playback.SaveEditor(C.GoString(name), int(level), region)
+		if err == nil {
+			b.showSounds()
+			b.syncBackendShortcuts()
+			b.status("Cambios guardados: "+sound.Name, nil)
+		}
+	}
+	if err != nil {
+		return C.CString(err.Error())
+	}
 	return nil
+}
+
+//export boardGoRegionLabel
+func boardGoRegionLabel(start, end, in, out *C.char, duration C.int) *C.char {
+	region, err := boardview.ParseRegion(C.GoString(start), C.GoString(end), C.GoString(in), C.GoString(out), false)
+	if err != nil {
+		return C.CString(err.Error())
+	}
+	return C.CString(boardview.RegionLabel(region, int(duration)))
+}
+
+//export boardGoRegionDrag
+func boardGoRegionDrag(start, end *C.char, handle, duration, point C.int) C.int {
+	r, err := boardview.ParseRegion(C.GoString(start), C.GoString(end), "", "", false)
+	if err != nil {
+		r = library.Region{}
+	}
+	if handle < 0 {
+		return C.int(boardview.RegionHandle(r, int(duration), int(point)))
+	}
+	return C.int(boardview.DragRegion(r, int(handle), int(duration), int(point)))
 }
 
 //export boardGoPlaybackPolicy
@@ -589,7 +657,16 @@ func boardGoWake(handle C.uintptr_t) {
 	}
 
 checkPlayback:
+	preview := b.playback.Previewing()
 	if sound, err, finished := b.playback.Finished(); finished {
-		b.status(boardview.FinishMessage(sound, err), err)
+		if preview && err != nil {
+			msg := C.CString(err.Error())
+			C.board_editor_error(b.view, msg)
+			C.free(unsafe.Pointer(msg))
+		} else if !preview {
+			b.status(boardview.FinishMessage(sound, err), err)
+		}
 	}
+	b.syncEditor()
+	b.syncTransport()
 }

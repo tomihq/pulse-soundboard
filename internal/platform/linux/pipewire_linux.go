@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -65,6 +66,41 @@ func (p *Player) StartTone(ctx context.Context, done func(error)) (board.Output,
 		return board.Output{}, errors.New("no startup clip was loaded")
 	}
 	return startPipeWire(ctx, p.toneCommand, done)
+}
+
+func (p *Player) StartPrepared(ctx context.Context, clip playback.Clip, gain float64, loop bool, done func(error)) (board.Output, error) {
+	reader := &pcmInput{cursor: clip.Cursor(), loop: loop}
+	return startPipeWire(ctx, func(ctx context.Context) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, p.executable, "--format=f32", "--rate=48000", "--channels=2", "--volume="+strconv.FormatFloat(gain, 'f', -1, 64), "-")
+		cmd.Stdin = reader
+		return cmd
+	}, done)
+}
+
+type pcmInput struct {
+	cursor  playback.Cursor
+	loop    bool
+	buffer  [8192]byte
+	pending []byte
+}
+
+func (p *pcmInput) Read(out []byte) (int, error) {
+	if len(p.pending) == 0 {
+		if p.cursor.Exhausted() {
+			if !p.loop {
+				return 0, io.EOF
+			}
+			p.cursor.Rewind()
+		}
+		block := p.cursor.Next(uint32(len(p.buffer) / 8))
+		for i, sample := range block {
+			binary.LittleEndian.PutUint32(p.buffer[i*4:], math.Float32bits(sample))
+		}
+		p.pending = p.buffer[:len(block)*4]
+	}
+	n := copy(out, p.pending)
+	p.pending = p.pending[n:]
+	return n, nil
 }
 
 func startPipeWire(ctx context.Context, command func(context.Context) *exec.Cmd, done func(error)) (board.Output, error) {

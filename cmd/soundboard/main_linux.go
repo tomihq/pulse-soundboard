@@ -56,9 +56,9 @@ func (o platformOptions) run(clip playback.Clip) error {
 		case wake <- struct{}{}:
 		default:
 		}
-	})
+	}, player.StartPrepared)
 	c := console{ctx: ctx, player: player, library: lib, playback: boardPlayback}
-	defer c.playback.Stop()
+	defer c.playback.Shutdown()
 	fmt.Println("Pulse Soundboard. Type help for commands.")
 	commands := input.read(ctx)
 	for {

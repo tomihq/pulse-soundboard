@@ -17,7 +17,8 @@ Platform integrations handle OS-specific operations such as file pickers, global
 | Import audio or drop files | The library owns the imported copies and publishes the updated catalog. Canceling the picker leaves the catalog as it was. |
 | Sound tile or assigned shortcut | Starts the selected sound and replaces the current run. The board projects the active sound to both interfaces. |
 | Pause, resume, stop all | Pause and resume change the displayed phase after the output accepts the command. Stop and natural completion return the board to idle. Pause and stop are disabled while idle. |
-| Edit sound | The name and clip volume are a draft. Save validates and persists them together. Cancel discards the draft. |
+| Edit sound | The editor holds the name, clip volume, range, fades and loop in a draft. Save validates and persists them together. Cancel discards the draft. Zero or blank end selects the end of the source. |
+| Preview | The draft uses the same PCM preparation as the saved button. It replaces the active run on the current output. Closing the editor stops its preview. |
 | Assign or remove shortcut | The library validates and stores the assignment. A conflict leaves the capture dialog open with the name of the sound holding the shortcut. |
 | Duplicate | The library creates a separate button with the same imported audio and initial clip settings. The new button starts without a shortcut. |
 | Move earlier or later | The library persists the new order and switches to manual. The menu enables moves within the bounds of the board. |
@@ -26,6 +27,8 @@ Platform integrations handle OS-specific operations such as file pickers, global
 | Settings | Settings displays the current playback policy and applies changes to ordering and input preferences. |
 
 Playback combines the saved master and clip percentages into a linear gain at each trigger. Platform outputs receive this gain. The catalog defaults to a master of 100% for older libraries and preserves an explicit 0%.
+
+Shared audio analysis reads WAV, MP3, Ogg Vorbis and Ogg Opus in blocks. Buttons sharing one file reuse its waveform in memory. A prepared selection is limited to 120 seconds. The waveform can represent longer sources and a short selection can be taken from anywhere in them.
 
 ## Platform boundaries
 

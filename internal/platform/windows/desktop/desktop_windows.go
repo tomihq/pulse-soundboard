@@ -101,6 +101,7 @@ type board struct {
 	editName      uintptr
 	editError     uintptr
 	editID        int
+	region        regionControls
 	editVolume    uintptr
 	editEffective uintptr
 	volumeDlg     uintptr
@@ -164,7 +165,7 @@ func Run(ctx context.Context) error {
 	b.hwnd = hwnd
 	b.playback = appboard.NewPlayback(ctx, lib, windows.StartFile, func() {
 		pPostMessageW.Call(hwnd, wmAppWake, 0, 0)
-	})
+	}, windows.StartPrepared)
 	pSetWindowLongPtrW.Call(hwnd, ^uintptr(20), uintptr(unsafe.Pointer(b)))
 	setDarkTitleBar(hwnd)
 	pDragAcceptFiles.Call(hwnd, 1)
@@ -204,7 +205,7 @@ func Run(ctx context.Context) error {
 	}
 
 	b.stopInput()
-	b.playback.Stop()
+	b.playback.Shutdown()
 	return nil
 }
 
@@ -223,6 +224,7 @@ func (b *board) registerClasses(cursor, appIcon uintptr) {
 	})
 
 	panelProc := syscall.NewCallback(b.panelWndProc)
+	waveProc := syscall.NewCallback(b.waveWndProc)
 
 	classes := []struct {
 		name string
@@ -234,6 +236,7 @@ func (b *board) registerClasses(cursor, appIcon uintptr) {
 		{"LiveEngineCapWnd", capProc, b.brBg},
 		{"LiveEngineSetWnd", setProc, b.brBg},
 		{"PulsePanelWnd", panelProc, b.brBg},
+		{"PulseWaveWnd", waveProc, b.brBg},
 	}
 	for _, c := range classes {
 		wc := wndClassExW{
@@ -983,9 +986,16 @@ func (b *board) handleWake() {
 				b.playShortcut(ev.Shortcut)
 			}
 		default:
+			preview := b.playback.Previewing()
 			if sound, err, finished := b.playback.Finished(); finished {
-				b.setStatus(boardview.Message(boardview.FinishMessage(sound, err), err))
+				if preview && err != nil {
+					b.regionError(err)
+				} else if !preview {
+					b.setStatus(boardview.Message(boardview.FinishMessage(sound, err), err))
+				}
 			}
+			b.syncEditor()
+			b.syncTransport()
 			return
 		}
 	}

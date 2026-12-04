@@ -105,6 +105,8 @@ var (
 	pGetAncestor          = user32.NewProc("GetAncestor")
 	pGetForegroundWindow  = user32.NewProc("GetForegroundWindow")
 	pGetFocus             = user32.NewProc("GetFocus")
+	pSetCapture           = user32.NewProc("SetCapture")
+	pReleaseCapture       = user32.NewProc("ReleaseCapture")
 	pGetWindowRect        = user32.NewProc("GetWindowRect")
 	pDrawFocusRect        = user32.NewProc("DrawFocusRect")
 	pCreatePopupMenu      = user32.NewProc("CreatePopupMenu")

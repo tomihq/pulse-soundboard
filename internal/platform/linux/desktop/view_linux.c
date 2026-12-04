@@ -41,6 +41,7 @@ struct BoardView {
     GtkWidget *version_label;
     GtkWidget *repo_link;
     GtkWidget *settings_dialog;
+    GtkWidget *edit_dialog;
     GtkWidget *settings_status_label;
     GtkWidget *settings_diag_label;
 };
@@ -402,24 +403,123 @@ static void edit_volume_changed(GtkRange *range, gpointer data) {
     read_effective_volume(label, master, volume_level(GTK_WIDGET(range)));
 }
 
-static void edit_response(GtkDialog *dialog, gint response, gpointer data) {
-    BoardView *view = data;
-    if (response == GTK_RESPONSE_ACCEPT) {
-        int64_t id = (intptr_t)g_object_get_data(G_OBJECT(dialog), "sound-id");
-        GtkEntry *entry = g_object_get_data(G_OBJECT(dialog), "sound-name");
-        GtkWidget *volume = g_object_get_data(G_OBJECT(dialog), "sound-volume");
-        char *error = boardGoEditSound(view->handle, id, (char *)gtk_entry_get_text(entry), volume_level(volume));
-        if (error != NULL) {
-            GtkWidget *feedback = g_object_get_data(G_OBJECT(dialog), "edit-feedback");
-            gtk_label_set_text(GTK_LABEL(feedback), error);
-            free(error);
-            return;
-        }
+typedef struct {
+    GtkWidget *entry[4], *summary, *wave, *preview, *loop;
+    int duration, count, handle;
+    float peaks[512];
+} RegionUI;
+
+static char *region_text(RegionUI *r, int index) {
+    return (char *)gtk_entry_get_text(GTK_ENTRY(r->entry[index]));
+}
+
+static void region_changed(GtkWidget *widget, gpointer data) {
+    (void)widget;
+    RegionUI *r = data;
+    if (!r->duration) return;
+    char *text = boardGoRegionLabel(region_text(r,0),region_text(r,1),region_text(r,2),region_text(r,3),r->duration);
+    gtk_label_set_text(GTK_LABEL(r->summary),text);
+    free(text);
+    gtk_widget_queue_draw(r->wave);
+}
+
+static gboolean draw_region(GtkWidget *widget, cairo_t *cr, gpointer data) {
+    RegionUI *r=data;
+    double w=gtk_widget_get_allocated_width(widget), h=gtk_widget_get_allocated_height(widget);
+    cairo_set_source_rgb(cr,.08,.07,.11);
+    cairo_paint(cr);
+    if (!r->duration || !r->count) return FALSE;
+    double start=CLAMP(g_ascii_strtod(region_text(r,0),NULL)/r->duration,0,1);
+    double end=g_ascii_strtod(region_text(r,1),NULL);
+    end=end>0?CLAMP(end/r->duration,0,1):1;
+    cairo_set_source_rgb(cr,.18,.14,.29);
+    cairo_rectangle(cr,start*w,0,MAX(0,end-start)*w,h);
+    cairo_fill(cr);
+    cairo_set_source_rgb(cr,.66,.55,.98);
+    for(int i=0;i<r->count;i++){
+        double x=(i+.5)*w/r->count, amplitude=r->peaks[i]*(h/2-3);
+        cairo_move_to(cr,x,h/2-amplitude);cairo_line_to(cr,x,h/2+amplitude);
+    }
+    cairo_stroke(cr);
+    cairo_rectangle(cr,MIN(w-2,start*w),0,2,h);
+    cairo_rectangle(cr,MIN(w-2,end*w),0,2,h);
+    cairo_fill(cr);
+    return FALSE;
+}
+
+static void drag_region(GtkWidget *widget, RegionUI *r, double x) {
+    int point=(int)(CLAMP(x/MAX(1,gtk_widget_get_allocated_width(widget)),0,1)*r->duration);
+    if(r->handle<0)r->handle=boardGoRegionDrag(region_text(r,0),region_text(r,1),-1,r->duration,point);
+    int value=boardGoRegionDrag(region_text(r,0),region_text(r,1),r->handle,r->duration,point);
+    char buf[32];
+    g_snprintf(buf,sizeof(buf),"%d",value);
+    gtk_entry_set_text(GTK_ENTRY(r->entry[r->handle]),buf);
+}
+
+static gboolean region_press(GtkWidget *widget,GdkEventButton *event,gpointer data){
+    RegionUI *r=data;
+    if(event->button!=1||!r->duration)return FALSE;
+    r->handle=-1;drag_region(widget,r,event->x);gtk_grab_add(widget);return TRUE;
+}
+static gboolean region_motion(GtkWidget *widget,GdkEventMotion *event,gpointer data){
+    RegionUI *r=data;
+    if(r->handle<0)return FALSE;
+    drag_region(widget,r,event->x);return TRUE;
+}
+static gboolean region_release(GtkWidget *widget,GdkEventButton *event,gpointer data){
+    RegionUI *r=data;
+    if(event->button!=1||r->handle<0)return FALSE;
+    drag_region(widget,r,event->x);r->handle=-1;gtk_grab_remove(widget);return TRUE;
+}
+
+void board_editor_audio(BoardView *view,int duration,const float *peaks,int count,const char *error){
+    if(!view->edit_dialog)return;
+    RegionUI *r=g_object_get_data(G_OBJECT(view->edit_dialog),"region");
+    if(r->duration)return;
+    r->duration=duration;r->count=count;
+    if(count)memcpy(r->peaks,peaks,count*sizeof(float));
+    gtk_widget_set_sensitive(r->preview,duration>0);
+    if(error){gtk_label_set_text(GTK_LABEL(r->summary),error);return;}
+    region_changed(NULL,r);
+}
+
+void board_editor_error(BoardView *view,const char *message){
+    if(view->edit_dialog){
+        GtkWidget *feedback=g_object_get_data(G_OBJECT(view->edit_dialog),"edit-feedback");
+        gtk_label_set_text(GTK_LABEL(feedback),message);
+    }
+}
+
+void board_editor_preview(BoardView *view,int active){
+    if(!view->edit_dialog)return;
+    RegionUI *r=g_object_get_data(G_OBJECT(view->edit_dialog),"region");
+    gtk_button_set_label(GTK_BUTTON(r->preview),active?"Detener preview":"Previsualizar");
+}
+
+static void edit_response(GtkDialog *dialog,gint response,gpointer data){
+    BoardView *view=data;
+    if(response==GTK_RESPONSE_ACCEPT||response==GTK_RESPONSE_APPLY){
+        RegionUI *r=g_object_get_data(G_OBJECT(dialog),"region");
+        GtkEntry *entry=g_object_get_data(G_OBJECT(dialog),"sound-name");
+        GtkWidget *volume=g_object_get_data(G_OBJECT(dialog),"sound-volume");
+        char *error=boardGoRegion(view->handle,response==GTK_RESPONSE_APPLY,(char *)gtk_entry_get_text(entry),volume_level(volume),
+            region_text(r,0),region_text(r,1),region_text(r,2),region_text(r,3),gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(r->loop)));
+        GtkWidget *feedback=g_object_get_data(G_OBJECT(dialog),"edit-feedback");
+        gtk_label_set_text(GTK_LABEL(feedback),error?error:"");
+        if(error){free(error);return;}
+        if(response==GTK_RESPONSE_APPLY)return;
     }
     gtk_widget_destroy(GTK_WIDGET(dialog));
 }
 
-void board_open_edit(BoardView *view, int64_t id, const char *name, const char *details, int level, int master, int limit) {
+static void edit_destroyed(GtkWidget *dialog,gpointer data){
+    BoardView *view=data;
+    view->edit_dialog=NULL;
+    boardGoRegion(view->handle,2,NULL,0,NULL,NULL,NULL,NULL,0);
+    bind_destroyed(dialog,data);
+}
+
+void board_open_edit(BoardView *view, int64_t id, const char *name, const char *details, int level, int master, int limit, int start, int end, int in, int out, int loop) {
     GtkWidget *dialog = gtk_dialog_new_with_buttons("Editar sonido", GTK_WINDOW(view->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "Cancelar", GTK_RESPONSE_CANCEL,
         "Guardar cambios", GTK_RESPONSE_ACCEPT, NULL);
@@ -450,6 +550,42 @@ void board_open_edit(BoardView *view, int64_t id, const char *name, const char *
     gtk_label_set_xalign(GTK_LABEL(effective), 0);
     gtk_style_context_add_class(gtk_widget_get_style_context(effective), "muted");
     read_effective_volume(effective, master, level);
+    RegionUI *r=g_new0(RegionUI,1);
+    r->handle=-1;
+    view->edit_dialog=dialog;
+    g_object_set_data_full(G_OBJECT(dialog),"region",r,g_free);
+    r->wave=gtk_drawing_area_new();
+    gtk_widget_set_size_request(r->wave,-1,82);
+    gtk_widget_add_events(r->wave,GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_POINTER_MOTION_MASK);
+    g_signal_connect(r->wave,"draw",G_CALLBACK(draw_region),r);
+    g_signal_connect(r->wave,"button-press-event",G_CALLBACK(region_press),r);
+    g_signal_connect(r->wave,"motion-notify-event",G_CALLBACK(region_motion),r);
+    g_signal_connect(r->wave,"button-release-event",G_CALLBACK(region_release),r);
+    r->summary=gtk_label_new("Analizando audio…");
+    gtk_label_set_xalign(GTK_LABEL(r->summary),0);
+    r->preview=gtk_dialog_add_button(GTK_DIALOG(dialog),"Previsualizar",GTK_RESPONSE_APPLY);
+    gtk_widget_set_sensitive(r->preview,FALSE);
+    GtkWidget *grid=gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(grid),8);
+    const char *titles[]={"Inicio (ms)","Fin (ms)","Fade in (ms)","Fade out (ms)"};
+    int values[]={start,end,in,out};
+    for(int i=0;i<4;i++){
+        GtkWidget *title=gtk_label_new(titles[i]);
+        r->entry[i]=gtk_entry_new();
+        gtk_entry_set_width_chars(GTK_ENTRY(r->entry[i]),8);
+        gtk_entry_set_input_purpose(GTK_ENTRY(r->entry[i]),GTK_INPUT_PURPOSE_DIGITS);
+        atk_object_set_name(gtk_widget_get_accessible(r->entry[i]),titles[i]);
+        if(values[i]){
+            char text[32];g_snprintf(text,sizeof(text),"%d",values[i]);gtk_entry_set_text(GTK_ENTRY(r->entry[i]),text);
+        }
+        gtk_grid_attach(GTK_GRID(grid),title,i,0,1,1);
+        gtk_grid_attach(GTK_GRID(grid),r->entry[i],i,1,1,1);
+        g_signal_connect(r->entry[i],"changed",G_CALLBACK(region_changed),r);
+    }
+    gtk_entry_set_placeholder_text(GTK_ENTRY(r->entry[0]),"0");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(r->entry[1]),"Hasta el fin");
+    r->loop=gtk_check_button_new_with_label("Repetir en loop");
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(r->loop),loop);
     GtkWidget *error = gtk_label_new(NULL);
     gtk_label_set_xalign(GTK_LABEL(error), 0);
     gtk_label_set_line_wrap(GTK_LABEL(error), TRUE);
@@ -457,6 +593,10 @@ void board_open_edit(BoardView *view, int64_t id, const char *name, const char *
     gtk_box_pack_start(GTK_BOX(content), label, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), entry, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), metadata, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), r->wave, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), r->summary, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), grid, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(content), r->loop, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), volume_title, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), volume, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(content), effective, FALSE, FALSE, 0);
@@ -469,7 +609,7 @@ void board_open_edit(BoardView *view, int64_t id, const char *name, const char *
     g_signal_connect(volume, "value-changed", G_CALLBACK(edit_volume_changed), dialog);
     g_object_set_data(G_OBJECT(dialog), "edit-feedback", error);
     g_signal_connect(dialog, "response", G_CALLBACK(edit_response), view);
-    g_signal_connect(dialog, "destroy", G_CALLBACK(bind_destroyed), view);
+    g_signal_connect(dialog, "destroy", G_CALLBACK(edit_destroyed), view);
     boardGoSetCapturing(view->handle, 1);
     gtk_widget_show_all(dialog);
     gtk_widget_grab_focus(entry);

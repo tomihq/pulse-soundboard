@@ -84,7 +84,7 @@ func (b *board) openEdit(sound library.Sound) {
 		b.setStatus("No se pudo iniciar el control de volumen")
 		return
 	}
-	hwnd := b.panel("Editar sonido", 488, 350)
+	hwnd := b.panel("Editar sonido", 550, 546)
 	if hwnd == 0 {
 		b.setStatus("No se pudo abrir el editor")
 		return
@@ -96,23 +96,26 @@ func (b *board) openEdit(sound library.Sound) {
 	moveControl(b.editName, 20, 49, 425, 30)
 	details := b.mkCtrl("STATIC", boardview.EditorDetails(sound), ssLeft, 0, hwnd, b.fontSm)
 	moveControl(details, 20, 88, 425, 23)
+	b.buildRegion(hwnd, sound)
 	volumeTitle := b.mkCtrl("STATIC", "Volumen del clip", ssLeft, 0, hwnd, b.fontBold)
-	moveControl(volumeTitle, 20, 113, 260, 22)
-	b.editVolume = b.volumeTrackbar(hwnd, sound.Volume, 20, 137, 348)
+	moveControl(volumeTitle, 20, 312, 260, 22)
+	b.editVolume = b.volumeTrackbar(hwnd, sound.Volume, 20, 335, 428)
 	if b.editVolume == 0 {
 		pDestroyWindow.Call(hwnd)
 		b.setStatus("No se pudo crear el control de volumen")
 		return
 	}
 	b.editEffective = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontNorm)
-	moveControl(b.editEffective, 20, 175, 425, 22)
+	moveControl(b.editEffective, 20, 370, 480, 22)
 	b.showEditVolume()
 	b.editError = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontSm)
-	moveControl(b.editError, 20, 203, 425, 38)
+	moveControl(b.editError, 20, 401, 480, 38)
 	cancel := b.mkCtrl("BUTTON", "Cancelar", bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
 	save := b.mkCtrl("BUTTON", "Guardar cambios", bsOwnerDraw|wsTabStop, idPanelSave, hwnd, b.fontBold)
-	moveControl(cancel, 207, 256, 91, 34)
-	moveControl(save, 309, 256, 136, 34)
+	moveControl(cancel, 260, 450, 91, 34)
+	moveControl(save, 365, 450, 136, 34)
+	b.playback.OpenEditor(sound)
+	b.syncEditor()
 	b.showPanel(hwnd, b.editName)
 	pSendMessageW.Call(b.editName, 0x00B1, 0, ^uintptr(0)) // EM_SETSEL
 }
@@ -145,6 +148,18 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 		if hwnd == b.volumeDlg && b.mixerCommand(wParam) {
 			return 0
 		}
+		if hwnd == b.editDlg {
+			switch wParam & 0xFFFF {
+			case idRegionPreview:
+				b.previewRegion()
+				return 0
+			case idRegionStart, idRegionStart + 1, idRegionStart + 2, idRegionStart + 3:
+				if wParam>>16&0xffff == 0x0300 {
+					b.showRegion()
+				}
+				return 0
+			}
+		}
 		switch wParam & 0xFFFF {
 		case idPanelCancel, 2: // IDCANCEL from the keyboard
 			pDestroyWindow.Call(hwnd)
@@ -161,6 +176,8 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 		return 0
 	case wmDestroy:
 		if hwnd == b.editDlg {
+			b.playback.CloseEditor()
+			b.region = regionControls{}
 			b.editDlg, b.editName, b.editError = 0, 0, 0
 			b.editVolume, b.editEffective = 0, 0
 			b.capturing = false
@@ -185,7 +202,12 @@ func (b *board) showEditVolume() {
 }
 
 func (b *board) saveEdit(hwnd uintptr) {
-	sound, err := b.library.EditSound(b.editID, windowText(b.editName), trackbarLevel(b.editVolume))
+	region, err := b.readRegion()
+	if err != nil {
+		b.regionError(err)
+		return
+	}
+	sound, err := b.playback.SaveEditor(windowText(b.editName), trackbarLevel(b.editVolume), region)
 	if err != nil {
 		pSetWindowTextW.Call(b.editError, uintptr(unsafe.Pointer(u16(boardview.Message("No se pudo guardar", err)))))
 		return

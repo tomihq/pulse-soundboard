@@ -145,3 +145,22 @@ func TestPausePreservesQueuedAudioAndResumeRestartsDevice(t *testing.T) {
 		t.Fatalf("resume changed the buffer: %+v, %+v, %v", p, stream, err)
 	}
 }
+
+func TestLoopRepeatsInsideOneRenderBuffer(t *testing.T) {
+	clip, err := playback.NewClip([]float32{.5, -.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &testStream{}
+	p := player{stream: stream, cursor: clip.Cursor(), repeat: make([]float32, 4)}
+	if err := p.play(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(stream.last, []float32{.5, -.5, .5, -.5}) {
+		t.Fatalf("loop did not fill the render buffer: %v", stream.last)
+	}
+	stream.queued = 0
+	if err := p.onRenderEvent(); err != nil || !p.running {
+		t.Fatalf("loop failed: %v", err)
+	}
+}

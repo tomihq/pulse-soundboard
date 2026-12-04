@@ -11,6 +11,7 @@ import (
 
 	"github.com/tomihq/live-engine-soundboard/internal/audio"
 	"github.com/tomihq/live-engine-soundboard/internal/board"
+	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
 var sendMCIString = syscall.NewLazyDLL("winmm.dll").NewProc("mciSendStringW")
@@ -58,6 +59,19 @@ func StartFile(_ context.Context, path string, gain float64, done func(error)) (
 			return mci("resume pulse_sound", 0)
 		},
 	}, nil
+}
+
+func StartPrepared(_ context.Context, clip playback.Clip, gain float64, loop bool, done func(error)) (board.Output, error) {
+	worker, err := startWorker(clip, float32(gain), false, done, func() { done(nil) }, loop)
+	if err != nil {
+		return board.Output{}, err
+	}
+	accepted, err := worker.Play()
+	if !accepted || err != nil {
+		_ = worker.Close()
+		return board.Output{}, errors.Join(err, errors.New("No se pudo iniciar el audio editado"))
+	}
+	return board.Output{Stop: func() { _ = worker.Close() }, SetPaused: worker.SetPaused}, nil
 }
 
 func mci(command string, window uintptr) error {
