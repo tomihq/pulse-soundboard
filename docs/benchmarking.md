@@ -69,3 +69,21 @@ The repository includes portable tests and an opt-in Windows endpoint test. This
 2. Import a long clip, click **Reproducir**, and run `player_pid=$(pgrep -P "$app_pid" -x pw-play)` while the clip is playing. This captures the player process created by the app.
 3. Close the window with **×** while the clip is playing. Run `wait "$app_pid"` and then `ps -p "$app_pid,$player_pid" -o pid,comm`. The app should exit successfully, and the process list should have no matching rows.
 4. Reopen the soundboard. The slot and its assigned key should be visible. Successful reopening also confirms that the previous instance released the library lock.
+
+## Comparable desktop stress runs
+
+Run the full Windows desktop app from an interactive Windows session with a working default audio output. The benchmark plays a test tone on that device. PowerShell 5.1 or later is sufficient.
+
+For a comparison with the Linux benchmark from December 4, 2026, build the Windows desktop from commit `a0bf7884fef32dd09a1cae29a9cfced0baea8122` in a separate checkout. For new comparisons, pick one revision and build both platforms from it. A development build keeps release checks outside this playback experiment.
+
+```powershell
+go build -trimpath -ldflags '-H windowsgui' -o dist/Pulse-Soundboard.exe ./cmd/soundboard-ui
+.\benchmarks\Invoke-PulseStress.ps1 -ExePath .\dist\Pulse-Soundboard.exe `
+  -BuildRevision (git rev-parse HEAD) -AudioEndpoint 'Speakers, 48 kHz shared'
+```
+
+Replace the endpoint description with the device and format used on the test machine. The runner starts a copy of Pulse with a temporary library, assigns F1 through F12, and targets that window with the shortcut sequence. It warms up with one clip, measures 15 seconds of idle, then measures 60 seconds with 12 overlapping stereo WAV clips at 48 kHz and six triggers per second. It repeats the workload in three fresh processes. It checks that every clip is playing before measuring stress and at five-second checkpoints. Each successful run writes `samples.csv` and `results.json` under `dist/benchmarks/`, including the hardware, OS, power plan, binary hash, and individual trial results.
+
+Use the same workload, app revision, clip and master volumes, and approximate sampling intervals on every device. Record whether the machine is plugged in, what else is running, and whether audio goes to hardware or a virtual sink. Keep game and OBS measurements as their own scenarios. To separate hardware differences from platform differences, run both systems on the same hardware when possible, then sample representative low-, mid-, and high-spec machines for each platform. Report each device’s result and variation across trials.
+
+Compare the main process’s CPU-time delta as a percentage of one logical processor and resident memory in MiB. In Windows the script reports working set as the resident-memory measure and private bytes separately. Compare Windows and Linux resident values with the OS and audio backend visible in the result. The Windows script measures Pulse itself. A separate audio-engine trace is needed for a comparison that includes `audiodg.exe` and Linux’s external players and PipeWire. The Linux reference used GTK Broadway and a virtual audio sink. Treat a Windows run with physical audio as the same workload in a different environment.
