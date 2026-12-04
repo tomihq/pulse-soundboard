@@ -92,7 +92,7 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Pulse Soundboard $GITHUB_REF_NAME" \
+            --title "Pulse-Soundboard $GITHUB_REF_NAME" \
             --notes-file packaging/RELEASE-NOTES.md "${flags[@]}" \
             "dist/release/live-engine-soundboard-windows-amd64.zip#Windows x64 — Portable (.zip)" \
             "${packages[0]}#Ubuntu x64 — Instalador (.deb)" \
@@ -129,7 +129,7 @@ jobs:
           cp dist/release/live-engine-soundboard-windows-amd64.zip "dist/release/Pulse-Soundboard-${version}-Windows-x64.zip"
           notes="Build automático desde \`main\` (commit \`${GITHUB_SHA::7}\`, versión \`v${version}\`)."
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Pulse Soundboard v${version}" --notes "$notes" \
+            --title "Pulse-Soundboard v${version}" --notes "$notes" \
             "dist/release/Pulse-Soundboard-${version}-Windows-x64.zip#Windows x64 — Portable (.zip)" \
             "dist/release/Pulse-Soundboard-${version}-Ubuntu-x64.deb#Ubuntu x64 — Instalador (.deb)" \
             "dist/release/Pulse-Soundboard-${version}-Ubuntu-x64.tar.gz#Ubuntu x64 — Portable (.tar.gz)"

@@ -24,20 +24,20 @@ func (b *board) buildRegion(hwnd uintptr, sound library.Sound) {
 	r.drag = -1
 	r.wave = b.mkCtrl("PulseWaveWnd", "", 0, 0, hwnd, 0)
 	moveControl(r.wave, 20, 112, 480, 80)
-	r.summary = b.mkCtrl("STATIC", "Analizando audio…", ssLeft, 0, hwnd, b.fontSm)
+	r.summary = b.mkCtrl("STATIC", b.t("analyzing_audio"), ssLeft, 0, hwnd, b.fontSm)
 	moveControl(r.summary, 20, 196, 480, 19)
-	for i, label := range []string{"Inicio (ms)", "Fin (0 = final)", "Fade in (ms)", "Fade out (ms)"} {
+	for i, label := range []string{"start_ms", "end_ms_or_file", "fade_in_ms", "fade_out_ms"} {
 		x := 20 + i*121
-		labelWindow := b.mkCtrl("STATIC", label, ssLeft, 0, hwnd, b.fontSm)
+		labelWindow := b.mkCtrl("STATIC", b.t(label), ssLeft, 0, hwnd, b.fontSm)
 		moveControl(labelWindow, x, 219, 115, 19)
 		values := [4]int{sound.Start, sound.End, sound.In, sound.Out}
 		r.edit[i] = b.mkCtrl("EDIT", strconv.Itoa(values[i]), wsTabStop|esAutoHScroll|0x00800000, uintptr(idRegionStart+i), hwnd, b.fontNorm)
 		moveControl(r.edit[i], x, 240, 105, 25)
 	}
-	r.loop = b.mkCtrl("BUTTON", "Repetir en loop", bsAutoCheck|wsTabStop, 0, hwnd, b.fontNorm)
+	r.loop = b.mkCtrl("BUTTON", b.t("loop"), bsAutoCheck|wsTabStop, 0, hwnd, b.fontNorm)
 	moveControl(r.loop, 20, 274, 210, 29)
 	pSendMessageW.Call(r.loop, bmSetCheck, winBool(sound.Loop), 0)
-	r.preview = b.mkCtrl("BUTTON", "Previsualizar", bsOwnerDraw|wsTabStop|wsDisabled, idRegionPreview, hwnd, b.fontNorm)
+	r.preview = b.mkCtrl("BUTTON", b.t("preview"), bsOwnerDraw|wsTabStop|wsDisabled, idRegionPreview, hwnd, b.fontNorm)
 	moveControl(r.preview, 344, 272, 156, 30)
 }
 
@@ -56,7 +56,7 @@ func (b *board) syncEditor() {
 		return
 	}
 	if e.Err != nil {
-		pSetWindowTextW.Call(b.region.summary, uintptr(unsafe.Pointer(u16(e.Err.Error()))))
+		pSetWindowTextW.Call(b.region.summary, uintptr(unsafe.Pointer(u16(b.settings.Language.ErrorText(e.Err)))))
 		return
 	}
 	if b.region.data.Duration == 0 {
@@ -64,9 +64,9 @@ func (b *board) syncEditor() {
 		pEnableWindow.Call(b.region.preview, 1)
 		b.showRegion()
 	}
-	label := "Previsualizar"
+	label := b.t("preview")
 	if b.playback.Previewing() {
-		label = "Detener preview"
+		label = b.t("stop_preview")
 	}
 	pSetWindowTextW.Call(b.region.preview, uintptr(unsafe.Pointer(u16(label))))
 }
@@ -78,9 +78,9 @@ func (b *board) showRegion() {
 	r, err := b.readRegion()
 	label := ""
 	if err != nil {
-		label = err.Error()
+		label = b.settings.Language.ErrorText(err)
 	} else {
-		label = boardview.RegionLabel(r, b.region.data.Duration)
+		label = boardview.RegionLabel(b.settings.Language, r, b.region.data.Duration)
 	}
 	pSetWindowTextW.Call(b.region.summary, uintptr(unsafe.Pointer(u16(label))))
 	pInvalidateRect.Call(b.region.wave, 0, 0)
@@ -89,7 +89,7 @@ func (b *board) showRegion() {
 func (b *board) regionError(err error) {
 	label := ""
 	if err != nil {
-		label = err.Error()
+		label = b.settings.Language.ErrorText(err)
 	}
 	pSetWindowTextW.Call(b.editError, uintptr(unsafe.Pointer(u16(label))))
 }

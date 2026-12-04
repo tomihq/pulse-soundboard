@@ -28,6 +28,6 @@ type Backend interface {
 
 // BackendInfo describes an available backend for Settings UI display.
 type BackendInfo struct {
-	ID    string
-	Label string
+	ID       string
+	LabelKey string
 }

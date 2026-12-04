@@ -1,8 +1,9 @@
 package library
 
 import (
-	"errors"
 	"strings"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 const MaxEditableDuration = 120000
@@ -23,7 +24,7 @@ func (r Region) Bounds(duration int) (int, error) {
 	}
 	if r.Start < 0 || end <= r.Start || end > duration ||
 		r.In < 0 || r.Out < 0 || r.In > end-r.Start || r.Out > end-r.Start-r.In {
-		return 0, errors.New("Revisá el inicio, el fin y la duración de los fades")
+		return 0, i18n.Msg("error_region_bounds")
 	}
 	return end, nil
 }
@@ -35,12 +36,12 @@ func (l *Library) EditRegion(id int, name string, volume int, region Region, dur
 			return Sound{}, err
 		}
 		if end-region.Start > MaxEditableDuration {
-			return Sound{}, errors.New("Seleccioná un tramo de hasta 120 segundos para editar o previsualizar")
+			return Sound{}, i18n.Msg("error_region_limit")
 		}
 	}
 	sound, ok := l.Find(id)
 	if !ok {
-		return Sound{}, errors.New("No se encontró el sonido")
+		return Sound{}, i18n.Msg("error_sound_missing")
 	}
 	sound.Region = region
 	sound.Name, sound.Volume = strings.TrimSpace(name), volume

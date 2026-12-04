@@ -3,13 +3,15 @@ package library
 import (
 	"fmt"
 	"slices"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 const MaxVolume = 100
 
 func validateVolume(level int) error {
 	if level < 0 || level > MaxVolume {
-		return fmt.Errorf("el volumen debe estar entre 0 y %d", MaxVolume)
+		return i18n.Msg("error_volume_range", MaxVolume)
 	}
 	return nil
 }

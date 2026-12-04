@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -172,7 +173,7 @@ func TestDuplicatedSoundUsesItsOwnVolumeAndKeepsPlayingWhenSiblingIsRemoved(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicate, err := lib.Duplicate(sound.ID)
+	duplicate, err := lib.Duplicate(sound.ID, i18n.English)
 	if err != nil {
 		t.Fatal(err)
 	}

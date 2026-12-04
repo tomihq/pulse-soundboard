@@ -108,9 +108,10 @@ import "C"
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 // XInputBackend listens passively to X11 XI_RawKeyPress/Release without grabbing keys.
@@ -127,7 +128,7 @@ func (b *XInputBackend) SyncShortcuts(_ []ShortcutBinding) error { return nil }
 func (b *XInputBackend) Start(ctx context.Context, onEvent func(KeyEvent)) error {
 	st := C.xinput_open()
 	if st == nil {
-		return errors.New("XInput2 no disponible (requiere sesión X11 o XWayland)")
+		return i18n.Msg("error_xinput")
 	}
 	defer C.xinput_close(st)
 

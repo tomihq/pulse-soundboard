@@ -1,6 +1,6 @@
-![Pulse Soundboard](packaging/assets/banner.png)
+![Pulse-Soundboard](packaging/assets/banner.png)
 
-# Pulse Soundboard
+# Pulse-Soundboard
 
 An offline, lightweight soundboard built for gaming, speedruns, and OBS streaming. Trigger sound clips with keyboard shortcuts without slowing down your game or getting in the way.
 
@@ -18,19 +18,20 @@ Get the latest build from **[GitHub Releases](https://github.com/tomihq/live-eng
 
 | System | Package | How to run |
 | --- | --- | --- |
-| **Ubuntu x64** | `Pulse-Soundboard-*-Ubuntu-x64.deb` | Open the `.deb` file to install, then launch **Pulse Soundboard** from your apps menu. |
-| **Ubuntu x64 (Portable)** | `Pulse-Soundboard-*-Ubuntu-x64.tar.gz` | Extract the archive and run `live-engine-soundboard-ui`. |
-| **Windows x64 (Portable)** | `Pulse-Soundboard-*-Windows-x64.zip` | Extract the folder and open **Pulse Soundboard.exe**. |
+| **Ubuntu x64** | `Pulse-Soundboard-*-Ubuntu-x64.deb` | Open the `.deb` file to install, then launch **Pulse-Soundboard** from your apps menu. |
+| **Ubuntu x64 (Portable)** | `Pulse-Soundboard-*-Ubuntu-x64.tar.gz` | Extract the archive and run `pulse-soundboard`. |
+| **Windows x64 (Portable)** | `Pulse-Soundboard-*-Windows-x64.zip` | Extract the folder and open **Pulse-Soundboard.exe**. |
 
-> **Updating:** Installing a newer `.deb` (or extracting a newer Windows `.zip` into the same folder) replaces the app while keeping all your saved sounds and settings. You can check your installed version anytime in the bottom-right corner or inside **⚙ Ajustes** (Settings).
+> **Updating:** Install the new `.deb` or extract the Windows `.zip` and open **Pulse-Soundboard.exe**. The app keeps your saved sounds and settings. You can check your installed version anytime in the bottom-right corner or in **Settings → General**.
 
 ---
 
 ## Quick Start
 
-1. **Add sounds:** Drag and drop one or more audio files anywhere onto the board (or click **Importar audio…**).
-2. **Assign a key:** Click **Asignar tecla…** on any card and press the key or shortcut you want (`Esc` cancels).
-3. **Play & customize:** Press your shortcut anytime. Open **⚙ Ajustes** to toggle minimized global hotkeys, change how sounds are ordered, or open your saved audio folder.
+1. **Add sounds:** Drag and drop one or more audio files anywhere onto the board (or click **Import audio…**).
+2. **Assign a key:** Open a sound card’s menu and choose **Assign shortcut…**, then press the key or shortcut you want (`Esc` cancels).
+3. **Play & customize:** Press your shortcut anytime. Open **Settings** to toggle minimized global hotkeys, change how sounds are ordered, or open your saved audio folder.
+4. **Change the language:** Open **Settings → General → Language** and select **English** or **Español**. The change takes effect immediately and is saved for the next launch.
 
 ---
 

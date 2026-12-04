@@ -9,9 +9,10 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 
 linux_binary=soundboard-probe-linux
-linux_ui=live-engine-soundboard-ui
+linux_ui=pulse-soundboard
+legacy_linux_ui=live-engine-soundboard-ui
 windows_binary=soundboard-probe.exe
-windows_ui=live-engine-soundboard-ui.exe
+windows_ui=Pulse-Soundboard.exe
 linux_archive=live-engine-soundboard-linux-amd64.tar.gz
 windows_archive=live-engine-soundboard-windows-amd64.zip
 version=${1:-0.1.0~probe3}
@@ -27,15 +28,17 @@ GOOS=windows go build -trimpath -ldflags "$win_ldflags" -o "$stage/$windows_bina
 GOOS=windows go build -trimpath -ldflags "$win_ldflags -H windowsgui" -o "$stage/$windows_ui" ./cmd/soundboard-ui
 
 install -m644 packaging/THIRD-PARTY-LICENSES.txt "$stage/THIRD-PARTY-LICENSES.txt"
-tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$linux_binary" THIRD-PARTY-LICENSES.txt
-install -Dm755 "$stage/$windows_ui" "$stage/windows/Pulse Soundboard.exe"
+ln -s "$linux_ui" "$stage/$legacy_linux_ui"
+tar -czf "$stage/$linux_archive" -C "$stage" "$linux_ui" "$legacy_linux_ui" "$linux_binary" THIRD-PARTY-LICENSES.txt
+install -Dm755 "$stage/$windows_ui" "$stage/windows/$windows_ui"
 install -m644 packaging/LEEME-Windows.txt "$stage/windows/LEEME.txt"
 install -m644 packaging/THIRD-PARTY-LICENSES.txt "$stage/windows/THIRD-PARTY-LICENSES.txt"
-(cd "$stage/windows" && zip -q "../$windows_archive" "Pulse Soundboard.exe" LEEME.txt THIRD-PARTY-LICENSES.txt)
+(cd "$stage/windows" && zip -q "../$windows_archive" "$windows_ui" LEEME.txt THIRD-PARTY-LICENSES.txt)
 
 pkg="$stage/deb"
 install -Dm755 "$stage/$linux_binary" "$pkg/usr/bin/live-engine-soundboard"
-install -Dm755 "$stage/$linux_ui" "$pkg/usr/bin/live-engine-soundboard-ui"
+install -Dm755 "$stage/$linux_ui" "$pkg/usr/bin/$linux_ui"
+ln -s "$linux_ui" "$pkg/usr/bin/$legacy_linux_ui"
 install -Dm644 packaging/live-engine-soundboard.desktop \
     "$pkg/usr/share/applications/live-engine-soundboard.desktop"
 install -Dm644 packaging/assets/icon.png \
@@ -66,9 +69,9 @@ for artifact in "$linux_binary" "$linux_ui" "$windows_binary" "$linux_archive" "
 done
 
 downloads=dist/downloads
-ubuntu_installer="$downloads/Ubuntu/Live-Engine-Soundboard-Ubuntu-x64.deb"
-ubuntu_portable="$downloads/Ubuntu/Live-Engine-Soundboard-Ubuntu-x64.tar.gz"
-windows_portable="$downloads/Windows/Live-Engine-Soundboard-Windows-x64.zip"
+ubuntu_installer="$downloads/Ubuntu/Pulse-Soundboard-Ubuntu-x64.deb"
+ubuntu_portable="$downloads/Ubuntu/Pulse-Soundboard-Ubuntu-x64.tar.gz"
+windows_portable="$downloads/Windows/Pulse-Soundboard-Windows-x64.zip"
 install -Dm644 "dist/$deb" "$ubuntu_installer"
 install -Dm644 "dist/$linux_archive" "$ubuntu_portable"
 install -Dm644 "dist/$windows_archive" "$windows_portable"

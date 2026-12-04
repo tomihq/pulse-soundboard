@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/tomihq/live-engine-soundboard/internal/audio"
-
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -108,7 +108,7 @@ func (p *Playback) TogglePause() error {
 		run.paused = paused
 	}
 	if !available {
-		return errors.New("No hay una reproducción que se pueda pausar")
+		return i18n.Msg("error_pause_unavailable")
 	}
 	return result
 }

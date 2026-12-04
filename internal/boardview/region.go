@@ -1,10 +1,10 @@
 package boardview
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -18,19 +18,22 @@ func ParseRegion(start, end, in, out string, loop bool) (library.Region, error) 
 		}
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 0 || n > 2147483647 {
-			return library.Region{}, fmt.Errorf("Ingresá milisegundos enteros y positivos")
+			return library.Region{}, i18n.Msg("region_number")
 		}
 		fields[i] = n
 	}
 	return library.Region{Start: fields[0], End: fields[1], In: fields[2], Out: fields[3], Loop: loop}, nil
 }
 
-func RegionLabel(region library.Region, duration int) string {
+func RegionLabel(lang i18n.Language, region library.Region, duration int) string {
 	end, err := region.Bounds(duration)
 	if err != nil {
-		return err.Error()
+		return lang.ErrorText(err)
 	}
-	return fmt.Sprintf("Selección: %.3f s de %.3f s", float64(end-region.Start)/1000, float64(duration)/1000)
+	seconds := func(ms int) string {
+		return strings.ReplaceAll(strconv.FormatFloat(float64(ms)/1000, 'f', 3, 64), ".", lang.Text("decimal_separator"))
+	}
+	return lang.Text("region_selection", seconds(end-region.Start), seconds(duration))
 }
 
 func RegionHandle(region library.Region, duration, point int) int {

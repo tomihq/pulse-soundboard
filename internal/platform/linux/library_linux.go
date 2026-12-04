@@ -2,11 +2,11 @@ package linux
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -30,9 +30,9 @@ func OpenLibrary() (*library.Library, *os.File, error) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, nil, errors.New("the sound library is already open in another terminal")
+			return nil, nil, i18n.Msg("error_library_in_use")
 		}
-		return nil, nil, fmt.Errorf("lock sound library: %w", err)
+		return nil, nil, errors.Join(i18n.Msg("error_library_lock"), err)
 	}
 	lib, err := library.Open(dir)
 	if err != nil {

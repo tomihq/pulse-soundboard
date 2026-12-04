@@ -3,11 +3,12 @@
 package windows
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -33,7 +34,7 @@ func OpenLibrary() (*library.Library, *os.File, error) {
 	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE,
 		0, nil, syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
-		return nil, nil, fmt.Errorf("no se pudo bloquear la biblioteca: %w", err)
+		return nil, nil, errors.Join(i18n.Msg("error_library_lock"), err)
 	}
 	lock := os.NewFile(uintptr(handle), lockPath)
 	lib, err := library.Open(dir)

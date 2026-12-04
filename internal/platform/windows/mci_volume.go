@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 func openMCIFile(path, alias string, gain float64, send func(string) error) error {
@@ -23,10 +25,10 @@ func openMCIFile(path, alias string, gain float64, send func(string) error) erro
 		// Waveform-audio devices do not implement setaudio. The MPEGVideo
 		// driver can play files recognized by its installed codecs.
 		if fallbackErr := send(fmt.Sprintf(`open "%s" type MPEGVideo alias %s`, path, alias)); fallbackErr != nil {
-			return fmt.Errorf("aplicar volumen MCI: %w", errors.Join(err, fallbackErr))
+			return errors.Join(i18n.Msg("error_mci_volume"), err, fallbackErr)
 		}
 		if fallbackErr := send(command); fallbackErr != nil {
-			return fmt.Errorf("aplicar volumen MCI: %w", errors.Join(fallbackErr, send("close "+alias)))
+			return errors.Join(i18n.Msg("error_mci_volume"), fallbackErr, send("close "+alias))
 		}
 	}
 	return nil

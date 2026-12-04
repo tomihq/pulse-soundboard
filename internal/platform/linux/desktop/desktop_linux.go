@@ -13,7 +13,6 @@ import "C"
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -25,6 +24,7 @@ import (
 
 	appboard "github.com/tomihq/live-engine-soundboard/internal/board"
 	"github.com/tomihq/live-engine-soundboard/internal/boardview"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/input"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/linux"
@@ -39,20 +39,22 @@ var style string
 var iconPNG []byte
 
 type board struct {
-	ctx       context.Context
-	view      *C.BoardView
-	library   *library.Library
-	playback  *appboard.Playback
-	workers   sync.WaitGroup
-	capturing bool
-	settings  input.Settings
+	ctx        context.Context
+	view       *C.BoardView
+	library    *library.Library
+	playback   *appboard.Playback
+	workers    sync.WaitGroup
+	capturing  bool
+	settings   input.Settings
+	lastStatus boardview.Status
+	lastKey    i18n.Message
 
 	inputMu      sync.Mutex
 	inputCancel  context.CancelFunc
 	inputBackend input.Backend
-	inputStatus  string
+	inputStatus  boardview.Status
 	keyEvents    chan input.KeyEvent
-	backendErrs  chan string
+	backendErrs  chan boardview.Status
 }
 
 // Run owns GTK on its calling thread until the window is closed.
@@ -61,34 +63,38 @@ func Run(ctx context.Context) error {
 	defer runtime.UnlockOSThread()
 
 	css := C.CString(style)
-	ready := C.board_init(css)
+	appName := C.CString(i18n.English.Text("app_name"))
+	ready := C.board_init(css, appName)
+	C.free(unsafe.Pointer(appName))
 	C.free(unsafe.Pointer(css))
 	if ready == 0 {
-		return errors.New("no se pudo abrir GTK: iniciá el soundboard desde una sesión gráfica")
+		return i18n.Msg("gtk_unavailable")
 	}
+
+	lib, lock, err := linux.OpenLibrary()
+	if err != nil {
+		return startError(i18n.English, err)
+	}
+	defer lock.Close()
+	settings := input.LoadSettings(lib.Dir())
 
 	player, err := linux.NewPlayer(playback.Clip{})
 	if err != nil {
-		return startError(err)
+		return startError(settings.Language, err)
 	}
-	lib, lock, err := linux.OpenLibrary()
-	if err != nil {
-		return startError(err)
-	}
-	defer lock.Close()
 
 	b := &board{
 		ctx:         ctx,
 		library:     lib,
-		settings:    input.LoadSettings(lib.Dir()),
+		settings:    settings,
 		keyEvents:   make(chan input.KeyEvent, 32),
-		backendErrs: make(chan string, 8),
+		backendErrs: make(chan boardview.Status, 8),
 	}
 	handle := cgo.NewHandle(b)
 	defer handle.Delete()
 	b.view = C.board_new(C.uintptr_t(handle))
 	if b.view == nil {
-		return startError(errors.New("no se pudo iniciar la notificación de audio"))
+		return startError(b.settings.Language, i18n.Msg("wake_init_failed"))
 	}
 	defer C.board_free(b.view)
 	b.playback = appboard.NewPlayback(ctx, lib, player.StartFile, func() {
@@ -107,6 +113,7 @@ func Run(ctx context.Context) error {
 	}()
 
 	b.showSounds()
+	b.status(i18n.Msg("ready"), nil)
 	cVer := C.CString(version.Version)
 	cRepo := C.CString(version.RepoURL)
 	C.board_set_app_info(b.view, cVer, cRepo)
@@ -124,9 +131,13 @@ func Run(ctx context.Context) error {
 	return nil
 }
 
-func startError(err error) error {
-	message := C.CString(err.Error())
-	C.board_start_error(message)
+func startError(lang i18n.Language, err error) error {
+	appName := C.CString(lang.Text("app_name"))
+	closeLabel := C.CString(lang.Text("close"))
+	message := C.CString(lang.ErrorText(err))
+	C.board_start_error(appName, closeLabel, message)
+	C.free(unsafe.Pointer(appName))
+	C.free(unsafe.Pointer(closeLabel))
 	C.free(unsafe.Pointer(message))
 	return err
 }
@@ -151,7 +162,7 @@ func (b *board) addSlot(sound library.Sound, index, count int) {
 	menu := C.board_add_slot(b.view, C.int64_t(sound.ID), name, shortcut)
 	C.free(unsafe.Pointer(name))
 	C.free(unsafe.Pointer(shortcut))
-	for _, item := range boardview.ClipMenu(index, count) {
+	for _, item := range boardview.ClipMenu(b.settings.Language, index, count) {
 		label := C.CString(item.Label)
 		var enabled C.int
 		if item.Enabled {
@@ -164,7 +175,7 @@ func (b *board) addSlot(sound library.Sound, index, count int) {
 
 func (b *board) syncTransport() {
 	state := b.playback.State()
-	controls := boardview.Transport(state)
+	controls := boardview.Transport(b.settings.Language, state)
 	var canPause, canStop C.int
 	if controls.PauseEnabled {
 		canPause = 1
@@ -184,28 +195,33 @@ func (b *board) syncTransport() {
 		}
 	}
 	label := C.CString(controls.PauseLabel)
-	playing := C.CString(boardview.PlaybackBadge(false))
-	paused := C.CString(boardview.PlaybackBadge(true))
+	playing := C.CString(boardview.PlaybackBadge(b.settings.Language, false))
+	paused := C.CString(boardview.PlaybackBadge(b.settings.Language, true))
 	C.board_transport(b.view, unsafe.SliceData(active), C.size_t(len(active)), canPause, canStop, label, playing, paused)
 	C.free(unsafe.Pointer(label))
 	C.free(unsafe.Pointer(playing))
 	C.free(unsafe.Pointer(paused))
 }
 
-func (b *board) status(message string, err error) {
+func (b *board) status(message i18n.Message, err error) {
+	b.lastStatus = boardview.Status{Message: message, Err: err}
+	b.showStatus()
+	b.syncTransport()
+}
+
+func (b *board) showStatus() {
 	var isError C.int
-	if err != nil {
+	if b.lastStatus.Err != nil {
 		isError = 1
 	}
-	text := C.CString(boardview.Message(message, err))
+	text := C.CString(b.lastStatus.Text(b.settings.Language))
 	C.board_status(b.view, text, isError)
 	C.free(unsafe.Pointer(text))
-	b.syncTransport()
 }
 
 func (b *board) pushSettingsToView() {
 	b.inputMu.Lock()
-	st := b.inputStatus
+	st := b.inputStatus.Text(b.settings.Language)
 	b.inputMu.Unlock()
 
 	var enabled C.int
@@ -238,7 +254,7 @@ func (b *board) restartInput() {
 	b.stopInput()
 	if !b.settings.GlobalHotkeys {
 		b.inputMu.Lock()
-		b.inputStatus = "Desactivado (solo responde con la ventana enfocada)"
+		b.inputStatus = boardview.Status{Message: i18n.Msg("backend_disabled")}
 		b.inputMu.Unlock()
 		b.pushSettingsToView()
 		return
@@ -249,7 +265,7 @@ func (b *board) restartInput() {
 	b.inputMu.Lock()
 	b.inputCancel = cancel
 	b.inputBackend = be
-	b.inputStatus = fmt.Sprintf("Activo: %s", be.Name())
+	b.inputStatus = boardview.Status{Message: i18n.Msg("backend_active", be.Name())}
 	b.inputMu.Unlock()
 
 	b.syncBackendShortcuts()
@@ -267,7 +283,7 @@ func (b *board) restartInput() {
 		})
 		if err != nil && inCtx.Err() == nil {
 			select {
-			case b.backendErrs <- fmt.Sprintf("Error en %s: %v", be.Name(), err):
+			case b.backendErrs <- boardview.Status{Message: i18n.Msg("backend_error", be.Name()), Err: err}:
 				C.board_notify(b.view)
 			default:
 			}
@@ -289,7 +305,7 @@ func (b *board) syncBackendShortcuts() {
 			bindings = append(bindings, input.ShortcutBinding{
 				ID:          "sound-" + strconv.Itoa(s.ID),
 				Shortcut:    s.Key,
-				Description: "Reproducir " + s.Name,
+				Description: b.settings.Language.Text("play_sound", s.Name),
 			})
 		}
 	}
@@ -322,7 +338,7 @@ func (b *board) playShortcut(key string) bool {
 }
 
 //export boardGoPopulateAudioFilter
-func boardGoPopulateAudioFilter(filter *C.GtkFileFilter) {
+func boardGoPopulateAudioFilter(handle C.uintptr_t, filter *C.GtkFileFilter) {
 	for _, ext := range library.AudioExtensions() {
 		// GTK file glob patterns are case-sensitive.
 		var pattern strings.Builder
@@ -338,7 +354,8 @@ func boardGoPopulateAudioFilter(filter *C.GtkFileFilter) {
 		C.gtk_file_filter_add_pattern(filter, cPattern)
 		C.free(unsafe.Pointer(cPattern))
 	}
-	name := C.CString(boardview.AudioFilterLabel())
+	b := cgo.Handle(handle).Value().(*board)
+	name := C.CString(boardview.AudioFilterLabel(b.settings.Language))
 	C.gtk_file_filter_set_name(filter, name)
 	C.free(unsafe.Pointer(name))
 }
@@ -361,7 +378,7 @@ func boardGoBind(handle C.uintptr_t, id C.int64_t, key *C.char) *C.char {
 	b := cgo.Handle(handle).Value().(*board)
 	sound, err := b.library.AssignShortcut(int(id), C.GoString(key))
 	if err != nil {
-		return C.CString(boardview.ShortcutError(err))
+		return C.CString(boardview.ShortcutError(b.settings.Language, err))
 	}
 	b.syncBackendShortcuts()
 	b.showSounds()
@@ -376,12 +393,14 @@ func boardGoSetCapturing(handle C.uintptr_t, capturing C.int) {
 }
 
 //export boardGoPopulateSettings
-func boardGoPopulateSettings(sortCombo, inputCombo *C.GtkComboBoxText) {
-	for _, option := range boardview.SortOptions() {
+func boardGoPopulateSettings(handle C.uintptr_t, sortCombo, inputCombo *C.GtkComboBoxText) {
+	b := cgo.Handle(handle).Value().(*board)
+	lang := b.settings.Language
+	for _, option := range boardview.SortOptions(lang) {
 		addOption(sortCombo, string(option.Mode), option.Label)
 	}
 	for _, option := range input.AvailableBackends() {
-		addOption(inputCombo, option.ID, option.Label)
+		addOption(inputCombo, option.ID, lang.Text(option.LabelKey))
 	}
 }
 
@@ -395,12 +414,14 @@ func addOption(combo *C.GtkComboBoxText, id, label string) {
 //export boardGoSaveInputSettings
 func boardGoSaveInputSettings(handle C.uintptr_t, globalEnabled C.int, backendMode *C.char) {
 	b := cgo.Handle(handle).Value().(*board)
-	next := input.Settings{GlobalHotkeys: globalEnabled != 0, InputBackend: C.GoString(backendMode)}
+	next := b.settings
+	next.GlobalHotkeys = globalEnabled != 0
+	next.InputBackend = C.GoString(backendMode)
 	if next == b.settings {
 		return
 	}
 	if err := next.Save(b.library.Dir()); err != nil {
-		b.status("No se pudieron guardar los ajustes", err)
+		b.status(i18n.Msg("settings_save_failed"), err)
 		return
 	}
 	b.settings = next
@@ -411,7 +432,7 @@ func boardGoSaveInputSettings(handle C.uintptr_t, globalEnabled C.int, backendMo
 func boardGoSortSounds(handle C.uintptr_t, sort *C.char) {
 	b := cgo.Handle(handle).Value().(*board)
 	if err := b.library.SortBy(library.SortMode(C.GoString(sort))); err != nil {
-		b.status("No se pudo cambiar el orden", err)
+		b.status(i18n.Msg("sort_failed"), err)
 	} else {
 		b.showSounds()
 	}
@@ -427,13 +448,13 @@ func boardGoAction(handle C.uintptr_t, action C.int, id C.int64_t) {
 	case C.BOARD_STOP:
 		b.playback.Stop()
 		b.syncEditor()
-		b.status("Detenido", nil)
+		b.status(i18n.Msg("stopped"), nil)
 	case C.BOARD_PAUSE:
 		err := b.playback.TogglePause()
 		b.status(boardview.PauseMessage(b.playback.State(), err), err)
 	case C.BOARD_OPEN_ASSETS:
 		if err := exec.Command("xdg-open", b.library.SoundsDir()).Start(); err != nil {
-			b.status("No se pudo abrir la carpeta", err)
+			b.status(i18n.Msg("open_folder_failed"), err)
 		}
 	}
 }
@@ -465,7 +486,7 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 			C.free(unsafe.Pointer(info))
 		}
 	case boardview.DuplicateClip:
-		sound, err := b.library.Duplicate(int(id))
+		sound, err := b.library.Duplicate(int(id), b.settings.Language)
 		if err == nil {
 			b.showSounds()
 			if b.library.SortMode() == library.SortManual {
@@ -475,7 +496,7 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 		b.status(boardview.DuplicateMessage(sound, err), err)
 	case boardview.MoveClipEarlier, boardview.MoveClipLater:
 		if err := b.library.Move(int(id), action.Direction()); err != nil {
-			b.status("No se pudo mover el sonido", err)
+			b.status(i18n.Msg("move_failed"), err)
 			return
 		}
 		b.showSounds()
@@ -485,9 +506,9 @@ func boardGoClipAction(handle C.uintptr_t, id C.int64_t, command C.int) {
 		b.showSounds()
 		b.syncBackendShortcuts()
 		if err != nil {
-			b.status("No se pudo eliminar", err)
+			b.status(i18n.Msg("remove_failed"), err)
 		} else {
-			b.status("Sonido eliminado", nil)
+			b.status(i18n.Msg("removed_sound"), nil)
 		}
 	}
 }
@@ -505,7 +526,7 @@ func (b *board) syncEditor() {
 		return
 	}
 	if e.Err != nil {
-		msg := C.CString(e.Err.Error())
+		msg := C.CString(b.settings.Language.ErrorText(e.Err))
 		C.board_editor_audio(b.view, 0, nil, 0, msg)
 		C.free(unsafe.Pointer(msg))
 		return
@@ -530,7 +551,7 @@ func boardGoRegion(handle C.uintptr_t, action C.int, name *C.char, level C.int, 
 	}
 	region, err := boardview.ParseRegion(C.GoString(start), C.GoString(end), C.GoString(in), C.GoString(out), loop != 0)
 	if err != nil {
-		return C.CString(err.Error())
+		return C.CString(b.settings.Language.ErrorText(err))
 	}
 	if action == 1 {
 		err = b.playback.Preview(region, int(level))
@@ -542,22 +563,23 @@ func boardGoRegion(handle C.uintptr_t, action C.int, name *C.char, level C.int, 
 		if err == nil {
 			b.showSounds()
 			b.syncBackendShortcuts()
-			b.status("Cambios guardados: "+sound.Name, nil)
+			b.status(i18n.Msg("saved_sound", sound.Name), nil)
 		}
 	}
 	if err != nil {
-		return C.CString(err.Error())
+		return C.CString(b.settings.Language.ErrorText(err))
 	}
 	return nil
 }
 
 //export boardGoRegionLabel
-func boardGoRegionLabel(start, end, in, out *C.char, duration C.int) *C.char {
+func boardGoRegionLabel(handle C.uintptr_t, start, end, in, out *C.char, duration C.int) *C.char {
 	region, err := boardview.ParseRegion(C.GoString(start), C.GoString(end), C.GoString(in), C.GoString(out), false)
+	b := cgo.Handle(handle).Value().(*board)
 	if err != nil {
-		return C.CString(err.Error())
+		return C.CString(b.settings.Language.ErrorText(err))
 	}
-	return C.CString(boardview.RegionLabel(region, int(duration)))
+	return C.CString(boardview.RegionLabel(b.settings.Language, region, int(duration)))
 }
 
 //export boardGoRegionDrag
@@ -571,9 +593,6 @@ func boardGoRegionDrag(start, end *C.char, handle, duration, point C.int) C.int 
 	}
 	return C.int(boardview.DragRegion(r, int(handle), int(duration), int(point)))
 }
-
-//export boardGoPlaybackPolicy
-func boardGoPlaybackPolicy() *C.char { return C.CString(boardview.PlaybackPolicy) }
 
 //export boardGoVolumeLimit
 func boardGoVolumeLimit() C.int { return C.int(library.MaxVolume) }
@@ -595,8 +614,9 @@ func boardGoVolumeRows(handle C.uintptr_t, dialog *C.GtkWidget) {
 }
 
 //export boardGoEffectiveVolume
-func boardGoEffectiveVolume(master, clip C.int) *C.char {
-	return C.CString(boardview.EffectiveVolumeLabel(int(master), int(clip)))
+func boardGoEffectiveVolume(handle C.uintptr_t, master, clip C.int) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	return C.CString(boardview.EffectiveVolumeLabel(b.settings.Language, int(master), int(clip)))
 }
 
 //export boardGoSetVolume
@@ -609,7 +629,7 @@ func boardGoSetVolume(handle C.uintptr_t, id C.int64_t, level C.int) *C.char {
 		err = b.library.SetClipVolume(int(id), int(level))
 	}
 	if err != nil {
-		return C.CString(boardview.Message("No se pudo guardar el volumen", err))
+		return C.CString((boardview.Status{Message: i18n.Msg("volume_save_failed"), Err: err}).Text(b.settings.Language))
 	}
 	return nil
 }
@@ -618,7 +638,7 @@ func boardGoSetVolume(handle C.uintptr_t, id C.int64_t, level C.int) *C.char {
 func boardGoResetVolumes(handle C.uintptr_t) *C.char {
 	b := cgo.Handle(handle).Value().(*board)
 	if err := b.library.ResetVolumes(); err != nil {
-		return C.CString(boardview.Message("No se pudo restablecer el volumen", err))
+		return C.CString((boardview.Status{Message: i18n.Msg("volume_reset_failed"), Err: err}).Text(b.settings.Language))
 	}
 	return nil
 }
@@ -631,9 +651,8 @@ func boardGoKey(handle C.uintptr_t, key *C.char) C.int {
 	}
 	k := C.GoString(key)
 	if formatted := library.FormatKey(k); formatted != "" {
-		cLbl := C.CString(formatted + " (ventana)")
-		C.board_set_last_key(b.view, cLbl)
-		C.free(unsafe.Pointer(cLbl))
+		b.lastKey = i18n.Msg("window_key", formatted)
+		b.showLastKey()
 	}
 	if b.playShortcut(k) {
 		return 1
@@ -657,9 +676,8 @@ func boardGoWake(handle C.uintptr_t) {
 			b.pushSettingsToView()
 		case ev := <-b.keyEvents:
 			if formatted := library.FormatKey(ev.Shortcut); formatted != "" {
-				cLbl := C.CString(formatted + " (" + ev.Backend + ")")
-				C.board_set_last_key(b.view, cLbl)
-				C.free(unsafe.Pointer(cLbl))
+				b.lastKey = i18n.Msg("global_key", formatted, ev.Backend)
+				b.showLastKey()
 			}
 			// The Wayland portal can deliver a shortcut without a window key event.
 			if !b.capturing && (ev.Backend == "portal" || C.board_has_focus(b.view) == 0) {
@@ -673,7 +691,7 @@ func boardGoWake(handle C.uintptr_t) {
 checkPlayback:
 	for _, result := range b.playback.Finished() {
 		if result.Preview && result.Err != nil {
-			msg := C.CString(result.Err.Error())
+			msg := C.CString(b.settings.Language.ErrorText(result.Err))
 			C.board_editor_error(b.view, msg)
 			C.free(unsafe.Pointer(msg))
 		} else if !result.Preview {
@@ -682,4 +700,58 @@ checkPlayback:
 	}
 	b.syncEditor()
 	b.syncTransport()
+}
+
+func (b *board) showLastKey() {
+	label := C.CString(b.lastKey.Text(b.settings.Language))
+	C.board_set_last_key(b.view, label)
+	C.free(unsafe.Pointer(label))
+}
+
+//export boardGoText
+func boardGoText(handle C.uintptr_t, key *C.char) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	return C.CString(b.settings.Language.Text(C.GoString(key)))
+}
+
+//export boardGoPopulateLanguages
+func boardGoPopulateLanguages(handle C.uintptr_t, combo *C.GtkComboBoxText) {
+	b := cgo.Handle(handle).Value().(*board)
+	for _, lang := range i18n.Languages() {
+		addOption(combo, string(lang), lang.Name())
+	}
+	active := C.CString(string(b.settings.Language))
+	C.gtk_combo_box_set_active_id((*C.GtkComboBox)(unsafe.Pointer(combo)), active)
+	C.free(unsafe.Pointer(active))
+}
+
+//export boardGoSetLanguage
+func boardGoSetLanguage(handle C.uintptr_t, id *C.char) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	lang := i18n.Language(C.GoString(id))
+	if !lang.Valid() {
+		return C.CString(string(b.settings.Language))
+	}
+	if lang == b.settings.Language {
+		return nil
+	}
+	next := b.settings
+	next.Language = lang
+	if err := next.Save(b.library.Dir()); err != nil {
+		b.status(i18n.Msg("settings_save_failed"), err)
+		return C.CString(string(b.settings.Language))
+	}
+	b.settings = next
+	C.board_retranslate(b.view)
+	b.showSounds()
+	b.showStatus()
+	b.showLastKey()
+	b.pushSettingsToView()
+	return nil
+}
+
+//export boardGoTextArg
+func boardGoTextArg(handle C.uintptr_t, key, value *C.char) *C.char {
+	b := cgo.Handle(handle).Value().(*board)
+	return C.CString(b.settings.Language.Text(C.GoString(key), C.GoString(value)))
 }

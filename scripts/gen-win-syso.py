@@ -46,11 +46,11 @@ def build_version_info() -> bytes:
     )
     strings = [
         ("CompanyName", "tomihq"),
-        ("FileDescription", "Pulse Soundboard"),
+        ("FileDescription", "Pulse-Soundboard"),
         ("FileVersion", "0.2.0.0"),
-        ("InternalName", "live-engine-soundboard-ui"),
-        ("OriginalFilename", "Pulse Soundboard.exe"),
-        ("ProductName", "Pulse Soundboard"),
+        ("InternalName", "pulse-soundboard"),
+        ("OriginalFilename", "Pulse-Soundboard.exe"),
+        ("ProductName", "Pulse-Soundboard"),
         ("ProductVersion", "0.2.0.0"),
     ]
     st_children = b"".join(pad4(ver_block(k, u16z(v), 1)) for k, v in strings)
@@ -66,8 +66,8 @@ def build_manifest() -> bytes:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">\n'
         '  <assemblyIdentity version="0.2.0.0" processorArchitecture="amd64" '
-        'name="tomihq.LiveEngineSoundboard" type="win32"/>\n'
-        '  <description>Pulse Soundboard</description>\n'
+        'name="tomihq.PulseSoundboard" type="win32"/>\n'
+        '  <description>Pulse-Soundboard</description>\n'
         '  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">\n'
         '    <security>\n'
         '      <requestedPrivileges>\n'

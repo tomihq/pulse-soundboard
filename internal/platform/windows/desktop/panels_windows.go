@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"github.com/tomihq/live-engine-soundboard/internal/boardview"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -81,28 +82,28 @@ func (b *board) openEdit(sound library.Sound) {
 		return
 	}
 	if !initializeVolumeControls() {
-		b.setStatus("No se pudo iniciar el control de volumen")
+		b.setStatus(i18n.Msg("volume_init_failed"), nil)
 		return
 	}
-	hwnd := b.panel("Editar sonido", 550, 546)
+	hwnd := b.panel(b.t("edit_sound"), 550, 546)
 	if hwnd == 0 {
-		b.setStatus("No se pudo abrir el editor")
+		b.setStatus(i18n.Msg("editor_open_failed"), nil)
 		return
 	}
 	b.editDlg, b.editID, b.capturing = hwnd, sound.ID, true
-	nameLabel := b.mkCtrl("STATIC", "Nombre del sonido", ssLeft, 0, hwnd, b.fontBold)
+	nameLabel := b.mkCtrl("STATIC", b.t("sound_name"), ssLeft, 0, hwnd, b.fontBold)
 	moveControl(nameLabel, 20, 20, 410, 22)
 	b.editName = b.mkCtrl("EDIT", sound.Name, wsTabStop|esAutoHScroll|0x00800000, 0, hwnd, b.fontNorm)
 	moveControl(b.editName, 20, 49, 425, 30)
 	details := b.mkCtrl("STATIC", boardview.EditorDetails(sound), ssLeft, 0, hwnd, b.fontSm)
 	moveControl(details, 20, 88, 425, 23)
 	b.buildRegion(hwnd, sound)
-	volumeTitle := b.mkCtrl("STATIC", "Volumen del clip", ssLeft, 0, hwnd, b.fontBold)
+	volumeTitle := b.mkCtrl("STATIC", b.t("clip_volume"), ssLeft, 0, hwnd, b.fontBold)
 	moveControl(volumeTitle, 20, 312, 260, 22)
 	b.editVolume = b.volumeTrackbar(hwnd, sound.Volume, 20, 335, 428)
 	if b.editVolume == 0 {
 		pDestroyWindow.Call(hwnd)
-		b.setStatus("No se pudo crear el control de volumen")
+		b.setStatus(i18n.Msg("volume_create_failed"), nil)
 		return
 	}
 	b.editEffective = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontNorm)
@@ -110,8 +111,8 @@ func (b *board) openEdit(sound library.Sound) {
 	b.showEditVolume()
 	b.editError = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontSm)
 	moveControl(b.editError, 20, 401, 480, 38)
-	cancel := b.mkCtrl("BUTTON", "Cancelar", bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
-	save := b.mkCtrl("BUTTON", "Guardar cambios", bsOwnerDraw|wsTabStop, idPanelSave, hwnd, b.fontBold)
+	cancel := b.mkCtrl("BUTTON", b.t("cancel"), bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
+	save := b.mkCtrl("BUTTON", b.t("save_changes"), bsOwnerDraw|wsTabStop, idPanelSave, hwnd, b.fontBold)
 	moveControl(cancel, 260, 450, 91, 34)
 	moveControl(save, 365, 450, 136, 34)
 	b.playback.OpenEditor(sound)
@@ -198,7 +199,7 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 func (b *board) showEditVolume() {
 	level := trackbarLevel(b.editVolume)
 	message := boardview.VolumeLabel(level) + "  ·  " +
-		boardview.EffectiveVolumeLabel(b.library.MasterVolume(), level)
+		boardview.EffectiveVolumeLabel(b.settings.Language, b.library.MasterVolume(), level)
 	pSetWindowTextW.Call(b.editEffective, uintptr(unsafe.Pointer(u16(message))))
 }
 
@@ -210,10 +211,11 @@ func (b *board) saveEdit(hwnd uintptr) {
 	}
 	sound, err := b.playback.SaveEditor(windowText(b.editName), trackbarLevel(b.editVolume), region)
 	if err != nil {
-		pSetWindowTextW.Call(b.editError, uintptr(unsafe.Pointer(u16(boardview.Message("No se pudo guardar", err)))))
+		status := boardview.Status{Message: i18n.Msg("save_failed"), Err: err}
+		setWindowLabel(b.editError, status.Text(b.settings.Language))
 		return
 	}
 	b.rebuildSlots()
-	b.setStatus("Cambios guardados: " + sound.Name)
+	b.setStatus(i18n.Msg("saved_sound", sound.Name), nil)
 	pDestroyWindow.Call(hwnd)
 }

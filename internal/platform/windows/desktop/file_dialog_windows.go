@@ -10,30 +10,31 @@ import (
 	"unsafe"
 
 	"github.com/tomihq/live-engine-soundboard/internal/boardview"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
-func audioFileFilter() []uint16 {
+func audioFileFilter(lang i18n.Language) []uint16 {
 	// Win32 expects a NUL after each label and pattern, plus a final NUL.
 	var patterns []string
 	for _, ext := range library.AudioExtensions() {
 		patterns = append(patterns, "*"+ext)
 	}
-	filter := boardview.AudioFilterLabel() + "\x00" +
-		strings.Join(patterns, ";") + "\x00Todos\x00*.*\x00\x00"
+	filter := boardview.AudioFilterLabel(lang) + "\x00" +
+		strings.Join(patterns, ";") + "\x00" + lang.Text("all_files") + "\x00*.*\x00\x00"
 	return utf16.Encode([]rune(filter))
 }
 
-func selectAudioFiles(owner uintptr) ([]string, error) {
+func selectAudioFiles(owner uintptr, lang i18n.Language) ([]string, error) {
 	files := make([]uint16, 32768)
-	filter := audioFileFilter()
+	filter := audioFileFilter(lang)
 	dialog := openFileNameW{
 		lStructSize: uint32(unsafe.Sizeof(openFileNameW{})),
 		hwndOwner:   owner,
 		lpstrFilter: &filter[0],
 		lpstrFile:   &files[0],
 		nMaxFile:    uint32(len(files)),
-		lpstrTitle:  u16("Importar audio"),
+		lpstrTitle:  u16(lang.Text("import_audio")),
 		flags:       ofnExplorer | ofnAllowMultiSel | ofnFileMustExist | ofnNoChangeDir,
 	}
 	ok, _, _ := pGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&dialog)))

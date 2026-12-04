@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"io"
 	"math"
 	"os"
@@ -61,7 +62,7 @@ func Scan(ctx context.Context, path string, consume func(int, int, []float32) bo
 				return e
 			}
 			if d.Channels() < 1 || d.Channels() > 2 || d.SampleRate() < 1 || d.SampleRate() > 384000 {
-				return errors.New("Ogg requiere audio mono o estéreo")
+				return i18n.Msg("error_ogg_channels")
 			}
 			block := make([]float32, 2048*d.Channels())
 			for {
@@ -78,7 +79,7 @@ func Scan(ctx context.Context, path string, consume func(int, int, []float32) bo
 			}
 		}
 	default:
-		return errors.New("Formato de audio incompatible")
+		return i18n.Msg("error_audio_format")
 	}
 	if errors.Is(err, errScanComplete) || errors.Is(err, io.EOF) {
 		return nil
@@ -119,7 +120,7 @@ func scanWave(f io.ReaderAt, fileSize int64, probe bool, push func(int, int, []f
 		return err
 	}
 	if string(hdr[:4]) != "RIFF" || string(hdr[8:]) != "WAVE" {
-		return errors.New("WAV inválido")
+		return i18n.Msg("error_wav_invalid")
 	}
 	end := int64(binary.LittleEndian.Uint32(hdr[4:])) + 8
 	if end < 12 || end > fileSize {
@@ -144,7 +145,7 @@ func scanWave(f io.ReaderAt, fileSize int64, probe bool, push func(int, int, []f
 		case "fmt ":
 			var b [40]byte
 			if length < 16 || channels != 0 {
-				return errors.New("Formato WAV inválido")
+				return i18n.Msg("error_wav_format")
 			}
 			if _, err := f.ReadAt(b[:min(length, 40)], pos); err != nil {
 				return err
@@ -159,7 +160,7 @@ func scanWave(f io.ReaderAt, fileSize int64, probe bool, push func(int, int, []f
 			bits = int(binary.LittleEndian.Uint16(b[14:]))
 		case "data":
 			if offset != 0 {
-				return errors.New("WAV contiene más de un bloque de audio")
+				return i18n.Msg("error_wav_blocks")
 			}
 			offset, size = pos, length
 		}
@@ -167,7 +168,7 @@ func scanWave(f io.ReaderAt, fileSize int64, probe bool, push func(int, int, []f
 	}
 	if (channels != 1 && channels != 2) || rate < 1 || rate > 384000 || align != channels*(bits/8) || align == 0 || offset == 0 || size == 0 || size%int64(align) != 0 ||
 		!(format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32) || format == 3 && bits == 32) {
-		return errors.New("WAV requiere PCM mono o estéreo")
+		return i18n.Msg("error_wav_channels")
 	}
 	if probe && (format != 1 || bits != 16 || rate != playback.SampleRate || size/int64(align) > playback.SampleRate*60) {
 		return errors.New("expected up to 60 seconds of 48 kHz PCM16 WAV")
@@ -188,7 +189,7 @@ func scanWave(f io.ReaderAt, fileSize int64, probe bool, push func(int, int, []f
 			case format == 3:
 				x := math.Float32frombits(binary.LittleEndian.Uint32(b))
 				if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
-					return errors.New("Muestras WAV inválidas")
+					return i18n.Msg("error_wav_samples")
 				}
 				block[i] = max(-1, min(1, x))
 			case bits == 8:
@@ -215,7 +216,7 @@ func scanOpus(f *os.File, push func(int, int, []float32) error) error {
 	}
 	ch := int(h.Channels)
 	if ch < 1 || ch > 2 {
-		return errors.New("Opus requiere audio mono o estéreo")
+		return i18n.Msg("error_opus_channels")
 	}
 	d, err := opus.NewDecoderWithOutput(48000, ch)
 	if err != nil {

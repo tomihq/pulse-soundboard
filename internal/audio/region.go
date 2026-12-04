@@ -2,9 +2,9 @@ package audio
 
 import (
 	"context"
-	"errors"
 	"io"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
@@ -46,7 +46,7 @@ func Analyze(ctx context.Context, path string) (Waveform, error) {
 		return Waveform{}, err
 	}
 	if frames == 0 {
-		return Waveform{}, errors.New("El archivo no contiene audio")
+		return Waveform{}, i18n.Msg("error_audio_missing")
 	}
 	return Waveform{Duration: (frames*1000 + rate - 1) / rate, Peaks: peaks}, nil
 }
@@ -92,14 +92,14 @@ func Prepare(ctx context.Context, path string, r library.Region) (playback.Clip,
 		return playback.Clip{}, err
 	}
 	if tooLong {
-		return playback.Clip{}, errors.New("Seleccioná un tramo de hasta 120 segundos para editar o previsualizar")
+		return playback.Clip{}, i18n.Msg("error_region_limit")
 	}
 	if selected == 0 {
 		return playback.Clip{}, io.ErrUnexpectedEOF
 	}
 	for int64(len(samples)/2)*int64(rate) < int64(selected)*playback.SampleRate {
 		if len(samples)/2 == maxFrames {
-			return playback.Clip{}, errors.New("Seleccioná un tramo de hasta 120 segundos para editar o previsualizar")
+			return playback.Clip{}, i18n.Msg("error_region_limit")
 		}
 		samples = append(samples, previous[:]...)
 	}

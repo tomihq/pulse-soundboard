@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 const (
@@ -34,7 +36,7 @@ func (b *EvdevBackend) SyncShortcuts(_ []ShortcutBinding) error { return nil }
 func (b *EvdevBackend) Start(ctx context.Context, onEvent func(KeyEvent)) error {
 	paths, err := filepath.Glob("/dev/input/event*")
 	if err != nil || len(paths) == 0 {
-		return errors.New("no se encontraron dispositivos en /dev/input/event*")
+		return i18n.Msg("error_evdev_missing")
 	}
 
 	var files []*os.File
@@ -56,9 +58,9 @@ func (b *EvdevBackend) Start(ctx context.Context, onEvent func(KeyEvent)) error 
 
 	if len(files) == 0 {
 		if permErr != nil {
-			return errors.New("sin permisos en /dev/input/event* (agregá tu usuario al grupo 'input' o usá Portal/X11)")
+			return i18n.Msg("error_evdev_permissions")
 		}
-		return errors.New("no se encontraron teclados legibles en /dev/input/event*")
+		return i18n.Msg("error_evdev_keyboards")
 	}
 
 	// Close all FDs when ctx is cancelled to unblock blocking reads cleanly.

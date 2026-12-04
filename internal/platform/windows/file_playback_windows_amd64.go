@@ -12,6 +12,7 @@ import (
 
 	"github.com/tomihq/live-engine-soundboard/internal/audio"
 	"github.com/tomihq/live-engine-soundboard/internal/board"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
@@ -73,7 +74,7 @@ func StartPrepared(_ context.Context, clip playback.Clip, gain float64, loop boo
 	accepted, err := worker.Play()
 	if !accepted || err != nil {
 		_ = worker.Close()
-		return board.Output{}, errors.Join(err, errors.New("No se pudo iniciar el audio editado"))
+		return board.Output{}, errors.Join(err, i18n.Msg("error_editor_playback"))
 	}
 	return board.Output{Stop: func() { _ = worker.Close() }, SetPaused: worker.SetPaused}, nil
 }

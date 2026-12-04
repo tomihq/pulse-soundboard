@@ -13,12 +13,13 @@ enum {
     BOARD_OPEN_ASSETS
 };
 
-int board_init(const char *css);
-void board_start_error(const char *message);
+int board_init(const char *css, const char *app_name);
+void board_start_error(const char *app_name, const char *close_label, const char *message);
 BoardView *board_new(uintptr_t handle);
 void board_free(BoardView *view);
 int board_has_focus(BoardView *view);
 void board_run(BoardView *view);
+void board_retranslate(BoardView *view);
 void board_quit(void);
 void board_notify(BoardView *view);
 void board_clear_slots(BoardView *view);

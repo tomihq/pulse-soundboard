@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Pulse Soundboard
+Name=Pulse-Soundboard
 Comment=Import and play sound clips
 Comment[es]=Importá y reproducí sonidos
-Exec=/usr/bin/live-engine-soundboard-ui
-TryExec=/usr/bin/live-engine-soundboard-ui
+Exec=/usr/bin/pulse-soundboard
+TryExec=/usr/bin/pulse-soundboard
 Icon=live-engine-soundboard
 Terminal=false
 Categories=AudioVideo;Audio;

@@ -65,13 +65,14 @@ const (
 	sbPageDown      = 3
 	sifAll          = 0x0017
 
-	cbAddString  = 0x0143
-	cbSetCurSel  = 0x014E
-	cbGetCurSel  = 0x0147
-	cbnSelChange = 1
-	bmGetCheck   = 0x00F0
-	bmSetCheck   = 0x00F1
-	bstChecked   = 1
+	cbAddString    = 0x0143
+	cbResetContent = 0x014B
+	cbSetCurSel    = 0x014E
+	cbGetCurSel    = 0x0147
+	cbnSelChange   = 1
+	bmGetCheck     = 0x00F0
+	bmSetCheck     = 0x00F1
+	bstChecked     = 1
 
 	ofnAllowMultiSel = 0x00000200
 	ofnExplorer      = 0x00080000

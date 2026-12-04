@@ -2,9 +2,9 @@ package boardview
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -13,70 +13,76 @@ type SortOption struct {
 	Label string
 }
 
-func SortOptions() []SortOption {
+func SortOptions(lang i18n.Language) []SortOption {
 	return []SortOption{
-		{library.SortManual, "Manual"},
-		{library.SortName, "Nombre (A–Z)"},
-		{library.SortRecent, "Más recientes primero"},
-		{library.SortOldest, "Más antiguos primero"},
+		{library.SortManual, lang.Text("sort_manual")},
+		{library.SortName, lang.Text("sort_name")},
+		{library.SortRecent, lang.Text("sort_recent")},
+		{library.SortOldest, lang.Text("sort_oldest")},
 	}
 }
 
-func AudioFilterLabel() string {
+func AudioFilterLabel(lang i18n.Language) string {
 	extensions := library.AudioExtensions()
 	names := make([]string, 0, len(extensions))
 	for _, ext := range extensions {
 		names = append(names, strings.ToUpper(ext[1:]))
 	}
-	return "Audio (" + strings.Join(names, ", ") + ")"
+	return lang.Text("audio_filter", strings.Join(names, ", "))
 }
 
-func ImportMessage(result library.ImportResult) string {
+func ImportMessage(result library.ImportResult) i18n.Message {
 	count := len(result.Sounds)
 	switch {
 	case count == 0:
-		return "No se pudo importar audio"
+		return i18n.Msg("import_failed")
 	case result.Skipped > 0:
-		return fmt.Sprintf("Importados %d, omitidos %d", count, result.Skipped)
+		return i18n.Msg("import_skipped", count, result.Skipped)
 	case count == 1:
-		return "Importado: " + result.Sounds[0].Name
+		return i18n.Msg("imported_sound", result.Sounds[0].Name)
 	default:
-		return fmt.Sprintf("Importados %d audios", count)
+		return i18n.Msg("imported_sounds", count)
 	}
 }
 
-func ShortcutError(err error) string {
+func ShortcutError(lang i18n.Language, err error) string {
 	var conflict *library.ShortcutConflict
 	if errors.As(err, &conflict) {
-		return fmt.Sprintf("El atajo %s ya está asignado a %s", library.FormatKey(conflict.Key), conflict.AssignedTo.Name)
+		return lang.Text("shortcut_conflict", library.FormatKey(conflict.Key), conflict.AssignedTo.Name)
 	}
-	return Message("No se pudo guardar la tecla", err)
+	return Status{Message: i18n.Msg("shortcut_save_failed"), Err: err}.Text(lang)
 }
 
-func ShortcutMessage(sound library.Sound) string {
+func ShortcutMessage(sound library.Sound) i18n.Message {
 	if sound.Key == "" {
-		return "Atajo quitado de " + sound.Name
+		return i18n.Msg("shortcut_removed", sound.Name)
 	}
-	return fmt.Sprintf("Atajo %s asignado a %s", library.FormatKey(sound.Key), sound.Name)
+	return i18n.Msg("shortcut_assigned", library.FormatKey(sound.Key), sound.Name)
 }
 
-func Message(message string, err error) string {
-	if err != nil {
-		return message + ": " + err.Error()
+type Status struct {
+	Message i18n.Message
+	Err     error
+}
+
+func (s Status) Text(lang i18n.Language) string {
+	message := s.Message.Text(lang)
+	if s.Err != nil {
+		return message + ": " + lang.ErrorText(s.Err)
 	}
 	return message
 }
 
-func PlayMessage(sound library.Sound, err error) string {
+func PlayMessage(sound library.Sound, err error) i18n.Message {
 	if err != nil {
-		return "No se pudo reproducir"
+		return i18n.Msg("play_failed")
 	}
-	return "Reproduciendo: " + sound.Name
+	return i18n.Msg("playing_sound", sound.Name)
 }
 
-func FinishMessage(sound library.Sound, err error) string {
+func FinishMessage(sound library.Sound, err error) i18n.Message {
 	if err != nil {
-		return "Falló la reproducción de " + sound.Name
+		return i18n.Msg("finish_failed", sound.Name)
 	}
-	return "Listo"
+	return i18n.Msg("ready")
 }

@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"github.com/tomihq/live-engine-soundboard/internal/boardview"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -69,40 +70,40 @@ func (b *board) openVolume() {
 		return
 	}
 	if !initializeVolumeControls() {
-		b.setStatus("No se pudo iniciar el control de volumen")
+		b.setStatus(i18n.Msg("volume_init_failed"), nil)
 		return
 	}
-	hwnd := b.panel("Volumen", 550, 515)
+	hwnd := b.panel(b.t("volume"), 550, 515)
 	if hwnd == 0 {
-		b.setStatus("No se pudo abrir el panel de volumen")
+		b.setStatus(i18n.Msg("volume_open_failed"), nil)
 		return
 	}
 	b.volumeDlg = hwnd
 	mixer := &b.mixer
-	title := b.mkCtrl("STATIC", "Volumen maestro", ssLeft, 0, hwnd, b.fontBold)
+	title := b.mkCtrl("STATIC", b.t("master_volume"), ssLeft, 0, hwnd, b.fontBold)
 	moveControl(title, 20, 20, 250, 25)
 	mixer.master = b.volumeTrackbar(hwnd, b.library.MasterVolume(), 20, 47, 406)
 	mixer.masterValue = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontNorm)
 	moveControl(mixer.masterValue, 444, 49, 64, 25)
-	title = b.mkCtrl("STATIC", "Volumen por sonido", ssLeft, 0, hwnd, b.fontBold)
+	title = b.mkCtrl("STATIC", b.t("volume_per_sound"), ssLeft, 0, hwnd, b.fontBold)
 	moveControl(title, 20, 86, 250, 25)
 	const listStyle = wsTabStop | wsVScroll | 0x0100 | 0x00800000 | 0x0001 // LBS_NOINTEGRALHEIGHT, WS_BORDER, LBS_NOTIFY
 	mixer.list = b.mkCtrl("LISTBOX", "", listStyle, idMixerClips, hwnd, b.fontNorm)
 	moveControl(mixer.list, 20, 113, 485, 155)
-	title = b.mkCtrl("STATIC", "Volumen del clip seleccionado", ssLeft, 0, hwnd, b.fontBold)
+	title = b.mkCtrl("STATIC", b.t("selected_clip_volume"), ssLeft, 0, hwnd, b.fontBold)
 	moveControl(title, 20, 283, 460, 23)
 	mixer.clip = b.volumeTrackbar(hwnd, 0, 20, 306, 406)
 	if mixer.clip == 0 || mixer.master == 0 {
 		pDestroyWindow.Call(hwnd)
-		b.setStatus("No se pudieron crear los controles de volumen")
+		b.setStatus(i18n.Msg("mixer_create_failed"), nil)
 		return
 	}
 	mixer.clipValue = b.mkCtrl("STATIC", "", ssLeft|ssEndEllip, 0, hwnd, b.fontNorm)
 	moveControl(mixer.clipValue, 20, 341, 480, 25)
 	mixer.feedback = b.mkCtrl("STATIC", "", ssLeft, 0, hwnd, b.fontSm)
 	moveControl(mixer.feedback, 20, 372, 480, 31)
-	reset := b.mkCtrl("BUTTON", "Restablecer todo al 100 %", bsOwnerDraw|wsTabStop, idMixerReset, hwnd, b.fontNorm)
-	closeButton := b.mkCtrl("BUTTON", "Cerrar", bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
+	reset := b.mkCtrl("BUTTON", b.t("reset_volumes"), bsOwnerDraw|wsTabStop, idMixerReset, hwnd, b.fontNorm)
+	closeButton := b.mkCtrl("BUTTON", b.t("close"), bsOwnerDraw|wsTabStop, idPanelCancel, hwnd, b.fontNorm)
 	moveControl(reset, 20, 410, 203, 34)
 	moveControl(closeButton, 412, 410, 93, 34)
 	b.refreshMixer(0)
@@ -124,11 +125,11 @@ func (b *board) refreshMixer(selectedID int) {
 	setTrackbarLevel(mixer.master, master)
 	pSendMessageW.Call(mixer.list, lbResetContent, 0, 0)
 	if len(mixer.sounds) == 0 {
-		addVolumeLine(mixer.list, "Todavía no hay sonidos.")
+		addVolumeLine(mixer.list, b.t("no_sounds"))
 	} else {
 		selected := 0
 		for i, sound := range mixer.sounds {
-			addVolumeLine(mixer.list, sound.Name+"   ·   "+boardview.VolumeLabel(sound.Volume)+"   ·   "+boardview.EffectiveVolumeLabel(master, sound.Volume))
+			addVolumeLine(mixer.list, sound.Name+"   ·   "+boardview.VolumeLabel(sound.Volume)+"   ·   "+boardview.EffectiveVolumeLabel(b.settings.Language, master, sound.Volume))
 			if sound.ID == selectedID {
 				selected = i
 			}
@@ -155,7 +156,7 @@ func (b *board) showMixerReading(hasClip bool) {
 	reading := ""
 	if hasClip {
 		clip := trackbarLevel(b.mixer.clip)
-		reading = boardview.VolumeLabel(clip) + "  ·  " + boardview.EffectiveVolumeLabel(master, clip)
+		reading = boardview.VolumeLabel(clip) + "  ·  " + boardview.EffectiveVolumeLabel(b.settings.Language, master, clip)
 	}
 	pSetWindowTextW.Call(b.mixer.clipValue, uintptr(unsafe.Pointer(u16(reading))))
 }
@@ -181,14 +182,14 @@ func (b *board) mixerSliderChanged(hwnd, notification uintptr) {
 	} else {
 		return
 	}
-	b.mixerFeedback("No se pudo guardar el volumen", err)
+	b.mixerFeedback(i18n.Msg("volume_save_failed"), err)
 	b.refreshMixer(clip.ID)
 }
 
-func (b *board) mixerFeedback(message string, err error) {
+func (b *board) mixerFeedback(message i18n.Message, err error) {
 	text := ""
 	if err != nil {
-		text = boardview.Message(message, err)
+		text = (boardview.Status{Message: message, Err: err}).Text(b.settings.Language)
 	}
 	pSetWindowTextW.Call(b.mixer.feedback, uintptr(unsafe.Pointer(u16(text))))
 }
@@ -203,7 +204,7 @@ func (b *board) mixerCommand(wParam uintptr) bool {
 	case idMixerReset:
 		clip, _ := b.mixerSelectedClip()
 		err := b.library.ResetVolumes()
-		b.mixerFeedback("No se pudo restablecer el volumen", err)
+		b.mixerFeedback(i18n.Msg("volume_reset_failed"), err)
 		if err == nil {
 			b.refreshMixer(clip.ID)
 		}

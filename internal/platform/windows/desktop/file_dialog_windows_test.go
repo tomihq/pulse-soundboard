@@ -4,13 +4,16 @@ import (
 	"slices"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 func TestAudioFileFilter(t *testing.T) {
-	filter := audioFileFilter()
-	want := "Audio (WAV, MP3, OGG)\x00*.wav;*.mp3;*.ogg\x00Todos\x00*.*\x00\x00"
-	if got := string(utf16.Decode(filter)); got != want {
-		t.Fatalf("filter = %q, want %q", got, want)
+	for lang, allFiles := range map[i18n.Language]string{i18n.English: "All files", "es": "Todos los archivos"} {
+		want := "Audio (WAV, MP3, OGG)\x00*.wav;*.mp3;*.ogg\x00" + allFiles + "\x00*.*\x00\x00"
+		if got := string(utf16.Decode(audioFileFilter(lang))); got != want {
+			t.Errorf("filter for %s = %q, want %q", lang, got, want)
+		}
 	}
 }
 

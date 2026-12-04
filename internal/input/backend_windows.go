@@ -4,8 +4,8 @@ package input
 
 func AvailableBackends() []BackendInfo {
 	return []BackendInfo{
-		{ID: "auto", Label: "Automático (Raw Input recomendado)"},
-		{ID: "rawinput", Label: "Windows — Raw Input (RIDEV_INPUTSINK)"},
+		{ID: "auto", LabelKey: "backend_auto_windows"},
+		{ID: "rawinput", LabelKey: "backend_rawinput"},
 	}
 }
 

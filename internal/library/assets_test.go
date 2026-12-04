@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 func TestDuplicateSharesAudioThroughReloadAndRemoval(t *testing.T) {
@@ -28,11 +30,11 @@ func TestDuplicateSharesAudioThroughReloadAndRemoval(t *testing.T) {
 	if err := lib.SetClipVolume(first.ID, 65); err != nil {
 		t.Fatal(err)
 	}
-	_, err = lib.Duplicate(first.ID + 100)
+	_, err = lib.Duplicate(first.ID+100, i18n.English)
 	if err == nil {
 		t.Fatal("missing sound was duplicated")
 	}
-	twin, err := lib.Duplicate(first.ID)
+	twin, err := lib.Duplicate(first.ID, i18n.English)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestDuplicateSharesAudioThroughReloadAndRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	twinOfTwin, err := lib.Duplicate(twin.ID)
+	twinOfTwin, err := lib.Duplicate(twin.ID, i18n.English)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	appboard "github.com/tomihq/live-engine-soundboard/internal/board"
 	"github.com/tomihq/live-engine-soundboard/internal/boardview"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/input"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/platform/windows"
@@ -31,12 +32,13 @@ const (
 	idCapCancel = 3001
 	idCapClear  = 3002
 
-	idSetGlobal = 4001
-	idSetSort   = 4002
-	idSetAssets = 4003
-	idSetGitHub = 4004
-	idSetClose  = 4005
-	idSetTab    = 4010
+	idSetGlobal   = 4001
+	idSetSort     = 4002
+	idSetAssets   = 4003
+	idSetGitHub   = 4004
+	idSetClose    = 4005
+	idSetLanguage = 4006
+	idSetTab      = 4010
 )
 
 type slotWidgets struct {
@@ -46,6 +48,11 @@ type slotWidgets struct {
 	state  uintptr
 	menu   uintptr
 	bounds rect
+}
+
+type localizedLabel struct {
+	hwnd    uintptr
+	message i18n.Message
 }
 
 type board struct {
@@ -73,12 +80,14 @@ type board struct {
 	brBtn    uintptr
 	brPrim   uintptr
 
-	library   *library.Library
-	settings  input.Settings
-	slots     []slotWidgets
-	scrollY   int32
-	playback  *appboard.Playback
-	capturing bool
+	library         *library.Library
+	settings        input.Settings
+	lastStatus      boardview.Status
+	localizedLabels map[uintptr][]localizedLabel
+	slots           []slotWidgets
+	scrollY         int32
+	playback        *appboard.Playback
+	capturing       bool
 
 	mu          sync.Mutex
 	inputCancel context.CancelFunc
@@ -88,10 +97,13 @@ type board struct {
 	capDlg   uintptr
 	capSound library.Sound
 	capErr   uintptr
+	capError error
 
 	setDlg        uintptr
 	setGlobal     uintptr
 	setSort       uintptr
+	setLanguage   uintptr
+	languages     []i18n.Language
 	setDiagLbl    uintptr
 	settingsTabs  [3]uintptr
 	settingsPages [3][]uintptr
@@ -115,21 +127,23 @@ func Run(ctx context.Context) error {
 
 	lib, lock, err := windows.OpenLibrary()
 	if err != nil {
-		pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16(err.Error()))), uintptr(unsafe.Pointer(u16("Pulse Soundboard"))), mbOK|mbIconError)
+		pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16(i18n.English.ErrorText(err)))), uintptr(unsafe.Pointer(u16(i18n.English.Text("app_name")))), mbOK|mbIconError)
 		return err
 	}
 	defer lock.Close()
 
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	b := &board{
-		ctx:       ctx,
-		hInst:     hInst,
-		library:   lib,
-		settings:  input.LoadSettings(lib.Dir()),
-		keyEvents: make(chan input.KeyEvent, 32),
-		fontNorm:  createUIFont(-15, false),
-		fontBold:  createUIFont(-15, true),
-		fontSm:    createUIFont(-13, false),
+		ctx:             ctx,
+		hInst:           hInst,
+		library:         lib,
+		settings:        input.LoadSettings(lib.Dir()),
+		keyEvents:       make(chan input.KeyEvent, 32),
+		localizedLabels: make(map[uintptr][]localizedLabel),
+		languages:       i18n.Languages(),
+		fontNorm:        createUIFont(-15, false),
+		fontBold:        createUIFont(-15, true),
+		fontSm:          createUIFont(-13, false),
 	}
 	b.brBg, _, _ = pCreateSolidBrush.Call(rgb(0x0C, 0x0C, 0x0F))
 	b.brCard, _, _ = pCreateSolidBrush.Call(rgb(0x14, 0x13, 0x1A))
@@ -153,8 +167,8 @@ func Run(ctx context.Context) error {
 
 	hwnd, _, err := pCreateWindowExW.Call(
 		0,
-		uintptr(unsafe.Pointer(u16("LiveEngineMainWnd"))),
-		uintptr(unsafe.Pointer(u16("Pulse Soundboard"))),
+		uintptr(unsafe.Pointer(u16("PulseMainWnd"))),
+		uintptr(unsafe.Pointer(u16(b.t("app_name")))),
 		wsOverlappedWindow|wsClipChildren,
 		100, 100, 880, 540,
 		0, 0, hInst, 0,
@@ -172,6 +186,7 @@ func Run(ctx context.Context) error {
 
 	b.buildMainChildren()
 	b.rebuildSlots()
+	b.setStatus(i18n.Msg("ready_drop"), nil)
 	b.restartInput()
 
 	pShowWindow.Call(hwnd, swShow)
@@ -231,10 +246,10 @@ func (b *board) registerClasses(cursor, appIcon uintptr) {
 		proc uintptr
 		bg   uintptr
 	}{
-		{"LiveEngineMainWnd", mainProc, b.brBg},
-		{"LiveEngineGridWnd", gridProc, b.brBg},
-		{"LiveEngineCapWnd", capProc, b.brBg},
-		{"LiveEngineSetWnd", setProc, b.brBg},
+		{"PulseMainWnd", mainProc, b.brBg},
+		{"PulseGridWnd", gridProc, b.brBg},
+		{"PulseCapWnd", capProc, b.brBg},
+		{"PulseSetWnd", setProc, b.brBg},
 		{"PulsePanelWnd", panelProc, b.brBg},
 		{"PulseWaveWnd", waveProc, b.brBg},
 	}
@@ -265,16 +280,16 @@ func (b *board) mkCtrl(cls, text string, style, id uintptr, parent uintptr, font
 }
 
 func (b *board) buildMainChildren() {
-	b.btnImp = b.mkCtrl("BUTTON", "Importar audio...", bsOwnerDraw|wsTabStop, idBtnImport, b.hwnd, b.fontBold)
-	b.btnStop = b.mkCtrl("BUTTON", "Detener todo", bsOwnerDraw|wsTabStop|wsDisabled, idBtnStop, b.hwnd, b.fontNorm)
-	b.btnPause = b.mkCtrl("BUTTON", "Pausar", bsOwnerDraw|wsTabStop|wsDisabled, idBtnPause, b.hwnd, b.fontNorm)
-	b.btnVolume = b.mkCtrl("BUTTON", "Volumen", bsOwnerDraw|wsTabStop, idBtnVolume, b.hwnd, b.fontNorm)
-	b.btnSet = b.mkCtrl("BUTTON", "⚙ Ajustes", bsOwnerDraw|wsTabStop, idBtnSettings, b.hwnd, b.fontNorm)
+	b.btnImp = b.localizedCtrl("BUTTON", "import_button", bsOwnerDraw|wsTabStop, idBtnImport, b.hwnd, b.fontBold)
+	b.btnStop = b.localizedCtrl("BUTTON", "stop_all", bsOwnerDraw|wsTabStop|wsDisabled, idBtnStop, b.hwnd, b.fontNorm)
+	b.btnPause = b.mkCtrl("BUTTON", b.t("pause"), bsOwnerDraw|wsTabStop|wsDisabled, idBtnPause, b.hwnd, b.fontNorm)
+	b.btnVolume = b.localizedCtrl("BUTTON", "volume", bsOwnerDraw|wsTabStop, idBtnVolume, b.hwnd, b.fontNorm)
+	b.btnSet = b.localizedCtrl("BUTTON", "settings_button", bsOwnerDraw|wsTabStop, idBtnSettings, b.hwnd, b.fontNorm)
 
-	b.gridHwnd, _, _ = pCreateWindowExW.Call(wsExControlParent, uintptr(unsafe.Pointer(u16("LiveEngineGridWnd"))),
+	b.gridHwnd, _, _ = pCreateWindowExW.Call(wsExControlParent, uintptr(unsafe.Pointer(u16("PulseGridWnd"))),
 		0, wsChild|wsVisible|wsVScroll|wsClipChildren, 0, 0, 10, 10, b.hwnd, 0, b.hInst, 0)
 
-	b.lblStat = b.mkCtrl("STATIC", "Listo — Arrastrá audios WAV, MP3 u OGG acá", ssLeft|ssEndEllip, 0, b.hwnd, b.fontSm)
+	b.lblStat = b.mkCtrl("STATIC", "", ssLeft|ssEndEllip, 0, b.hwnd, b.fontSm)
 	b.lblVer = b.mkCtrl("STATIC", "v"+version.Version, ssLeft, 0, b.hwnd, b.fontSm)
 	b.lnkGH = b.mkCtrl("STATIC", "GitHub", ssLeft|ssNotify, idLinkGitHub, b.hwnd, b.fontSm)
 	b.layoutMain()
@@ -321,14 +336,14 @@ func (b *board) rebuildSlots() {
 	for i, sound := range sounds {
 		key := library.FormatKey(sound.Key)
 		if key == "" {
-			key = "Sin atajo"
+			key = b.t("no_shortcut")
 		}
 		b.slots[i] = slotWidgets{
 			sound: sound,
 			play:  b.mkCtrl("BUTTON", sound.Name, bsOwnerDraw|wsTabStop|bsNotify, idSlotPlay, b.gridHwnd, b.fontBold),
 			key:   b.mkCtrl("STATIC", key, ssLeft|ssEndEllip, 0, b.gridHwnd, b.fontSm),
 			state: b.mkCtrl("STATIC", "", ssLeft|ssEndEllip, 0, b.gridHwnd, b.fontSm),
-			menu:  b.mkCtrl("BUTTON", "Opciones", bsOwnerDraw|wsTabStop|bsNotify, idSlotMenu, b.gridHwnd, b.fontSm),
+			menu:  b.mkCtrl("BUTTON", b.t("options"), bsOwnerDraw|wsTabStop|bsNotify, idSlotMenu, b.gridHwnd, b.fontSm),
 		}
 	}
 	b.layoutGrid()
@@ -371,18 +386,23 @@ func (b *board) layoutGrid() {
 	}
 }
 
-func (b *board) setStatus(message string) {
-	pSetWindowTextW.Call(b.lblStat, uintptr(unsafe.Pointer(u16(message))))
+func (b *board) setStatus(message i18n.Message, err error) {
+	b.lastStatus = boardview.Status{Message: message, Err: err}
+	b.showStatus()
 	b.syncTransport()
 }
 
+func (b *board) showStatus() {
+	setWindowLabel(b.lblStat, b.lastStatus.Text(b.settings.Language))
+}
+
 func (b *board) syncTransport() {
-	controls := boardview.Transport(b.playback.State())
+	controls := boardview.Transport(b.settings.Language, b.playback.State())
 	pEnableWindow.Call(b.btnStop, winBool(controls.StopEnabled))
 	pEnableWindow.Call(b.btnPause, winBool(controls.PauseEnabled))
 	pSetWindowTextW.Call(b.btnPause, uintptr(unsafe.Pointer(u16(controls.PauseLabel))))
 	for _, slot := range b.slots {
-		badge := boardview.Transport(b.playback.SoundState(slot.sound.ID)).Badge
+		badge := boardview.Transport(b.settings.Language, b.playback.SoundState(slot.sound.ID)).Badge
 		pSetWindowTextW.Call(slot.state, uintptr(unsafe.Pointer(u16(badge))))
 		pInvalidateRect.Call(slot.play, 0, 1)
 	}
@@ -428,10 +448,10 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		case idBtnStop:
 			b.playback.Stop()
 			b.syncEditor()
-			b.setStatus("Detenido")
+			b.setStatus(i18n.Msg("stopped"), nil)
 		case idBtnPause:
 			err := b.playback.TogglePause()
-			b.setStatus(boardview.Message(boardview.PauseMessage(b.playback.State(), err), err))
+			b.setStatus(boardview.PauseMessage(b.playback.State(), err), err)
 		case idBtnVolume:
 			b.openVolume()
 		case idBtnSettings:
@@ -476,7 +496,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		if len(b.slots) == 0 {
 			pSetBkMode.Call(hdc, 1)
 			pSetTextColor.Call(hdc, rgb(0xAB, 0xAB, 0xBA))
-			pDrawTextW.Call(hdc, uintptr(unsafe.Pointer(u16("Arrastrá archivos WAV, MP3 u OGG acá para crear slots."))), ^uintptr(0), uintptr(unsafe.Pointer(&rc)), dtCenter|dtVCenter|dtSingle)
+			pDrawTextW.Call(hdc, uintptr(unsafe.Pointer(u16(b.t("empty_board")))), ^uintptr(0), uintptr(unsafe.Pointer(&rc)), dtCenter|dtVCenter|dtSingle)
 		}
 		pEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
 		return 0
@@ -622,7 +642,7 @@ func (b *board) openClipMenu(index int) {
 		return
 	}
 	defer pDestroyMenu.Call(menu)
-	for _, item := range boardview.ClipMenu(index, len(b.slots)) {
+	for _, item := range boardview.ClipMenu(b.settings.Language, index, len(b.slots)) {
 		var flags uintptr
 		if !item.Enabled {
 			flags = 1 // MF_GRAYED
@@ -640,7 +660,7 @@ func (b *board) openClipMenu(index int) {
 	case boardview.BindClip:
 		b.openCapture(slot.sound)
 	case boardview.DuplicateClip:
-		sound, err := b.library.Duplicate(slot.sound.ID)
+		sound, err := b.library.Duplicate(slot.sound.ID, b.settings.Language)
 		if err == nil {
 			b.rebuildSlots()
 			for i, item := range b.slots {
@@ -650,24 +670,24 @@ func (b *board) openClipMenu(index int) {
 				}
 			}
 		}
-		b.setStatus(boardview.Message(boardview.DuplicateMessage(sound, err), err))
+		b.setStatus(boardview.DuplicateMessage(sound, err), err)
 	case boardview.MoveClipEarlier, boardview.MoveClipLater:
 		b.moveSound(slot.sound.ID, action.Direction())
 	case boardview.RemoveClip:
 		err := b.playback.Remove(slot.sound.ID)
 		b.rebuildSlots()
 		if err != nil {
-			b.setStatus(boardview.Message("No se pudo eliminar", err))
+			b.setStatus(i18n.Msg("remove_failed"), err)
 		} else {
-			b.setStatus("Sonido eliminado")
+			b.setStatus(i18n.Msg("removed_sound"), nil)
 		}
 	}
 }
 
 func (b *board) openImportDialog() {
-	paths, err := selectAudioFiles(b.hwnd)
+	paths, err := selectAudioFiles(b.hwnd, b.settings.Language)
 	if err != nil {
-		b.setStatus("No se pudo abrir el selector de audio: " + err.Error())
+		b.setStatus(i18n.Msg("import_dialog_failed"), err)
 		return
 	}
 	if len(paths) > 0 {
@@ -684,12 +704,12 @@ func (b *board) importPaths(paths []string) {
 	if len(result.Sounds) > 0 {
 		b.rebuildSlots()
 	}
-	b.setStatus(boardview.Message(boardview.ImportMessage(result), result.Err))
+	b.setStatus(boardview.ImportMessage(result), result.Err)
 }
 
 func (b *board) moveSound(id, direction int) {
 	if err := b.library.Move(id, direction); err != nil {
-		b.setStatus(boardview.Message("No se pudo mover el sonido", err))
+		b.setStatus(i18n.Msg("move_failed"), err)
 		return
 	}
 	b.rebuildSlots()
@@ -703,21 +723,22 @@ func (b *board) openCapture(snd library.Sound) {
 	b.capturing = true
 	b.capSound = snd
 	dlg, _, _ := pCreateWindowExW.Call(
-		0, uintptr(unsafe.Pointer(u16("LiveEngineCapWnd"))),
-		uintptr(unsafe.Pointer(u16("Asignar atajo (LiveSplit)"))),
+		0, uintptr(unsafe.Pointer(u16("PulseCapWnd"))),
+		uintptr(unsafe.Pointer(u16(b.t("bind_shortcut")))),
 		0x80C80000|wsVisible, // WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VISIBLE
 		220, 220, 420, 195, b.hwnd, 0, b.hInst, 0,
 	)
 	b.capDlg = dlg
+	b.rememberLabel(dlg, dlg, i18n.Msg("bind_shortcut"))
 	setDarkTitleBar(dlg)
-	msg := b.mkCtrl("STATIC", "Presioná cualquier tecla o combinación...\n(F1–F12, Numpad, Ctrl/Alt/Shift + tecla · Esc cancela)", ssCenter, 0, dlg, b.fontBold)
+	msg := b.localizedCtrl("STATIC", "capture_shortcut", ssCenter, 0, dlg, b.fontBold)
 	pMoveWindow.Call(msg, 18, 18, 370, 52, 1)
 	b.capErr = b.mkCtrl("STATIC", "", ssCenter, 0, dlg, b.fontSm)
 	pMoveWindow.Call(b.capErr, 18, 76, 370, 22, 1)
-	cancelBtn := b.mkCtrl("BUTTON", "Cancelar", bsOwnerDraw, idCapCancel, dlg, b.fontNorm)
+	cancelBtn := b.localizedCtrl("BUTTON", "cancel", bsOwnerDraw, idCapCancel, dlg, b.fontNorm)
 	pMoveWindow.Call(cancelBtn, 290, 110, 96, 32, 1)
 	if snd.Key != "" {
-		clrBtn := b.mkCtrl("BUTTON", "Quitar atajo", bsOwnerDraw, idCapClear, dlg, b.fontNorm)
+		clrBtn := b.localizedCtrl("BUTTON", "clear_shortcut", bsOwnerDraw, idCapClear, dlg, b.fontNorm)
 		pMoveWindow.Call(clrBtn, 168, 110, 112, 32, 1)
 	}
 	pSetFocus.Call(dlg)
@@ -758,7 +779,9 @@ func (b *board) capWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		return 0
 	case wmDestroy:
 		b.capturing = false
-		b.capDlg = 0
+		delete(b.localizedLabels, hwnd)
+		b.capError = nil
+		b.capDlg, b.capErr = 0, 0
 		return 0
 	}
 	r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(uMsg), wParam, lParam)
@@ -769,12 +792,12 @@ func (b *board) assignShortcut(hwnd uintptr, key string) {
 	id := b.capSound.ID
 	sound, err := b.library.AssignShortcut(id, key)
 	if err != nil {
-		message := boardview.ShortcutError(err)
-		pSetWindowTextW.Call(b.capErr, uintptr(unsafe.Pointer(u16(message))))
+		b.capError = err
+		b.showCaptureError()
 		return
 	}
 	b.rebuildSlots()
-	b.setStatus(boardview.ShortcutMessage(sound))
+	b.setStatus(boardview.ShortcutMessage(sound), nil)
 	pDestroyWindow.Call(hwnd)
 }
 
@@ -783,60 +806,72 @@ func (b *board) openSettings() {
 		pShowWindow.Call(b.setDlg, swShow)
 		return
 	}
-	dlg, _, _ := pCreateWindowExW.Call(wsExControlParent, uintptr(unsafe.Pointer(u16("LiveEngineSetWnd"))),
-		uintptr(unsafe.Pointer(u16("Ajustes"))), 0x80C80000, 200, 160, 520, 355, b.hwnd, 0, b.hInst, 0)
+	dlg, _, _ := pCreateWindowExW.Call(wsExControlParent, uintptr(unsafe.Pointer(u16("PulseSetWnd"))),
+		uintptr(unsafe.Pointer(u16(b.t("settings")))), 0x80C80000, 200, 160, 520, 395, b.hwnd, 0, b.hInst, 0)
 	if dlg == 0 {
-		b.setStatus("No se pudieron abrir los ajustes")
+		b.setStatus(i18n.Msg("settings_open_failed"), nil)
 		return
 	}
 	b.setDlg = dlg
+	b.rememberLabel(dlg, dlg, i18n.Msg("settings"))
 	setDarkTitleBar(dlg)
-	for i, label := range []string{"General", "Reproducción", "Atajos"} {
-		b.settingsTabs[i] = b.mkCtrl("BUTTON", label, bsOwnerDraw|wsTabStop, uintptr(idSetTab+i), dlg, b.fontNorm)
+	for i, key := range []string{"general", "playback", "shortcuts"} {
+		b.settingsTabs[i] = b.localizedCtrl("BUTTON", key, bsOwnerDraw|wsTabStop, uintptr(idSetTab+i), dlg, b.fontNorm)
 		moveControl(b.settingsTabs[i], 20+i*154, 16, 147, 33)
 	}
 
-	label := func(page int, text string, x, y, width int, font uintptr) {
+	label := func(page int, text string, x, y, width int, font uintptr) uintptr {
 		hwnd := b.mkCtrl("STATIC", text, ssLeft|ssEndEllip, 0, dlg, font)
 		moveControl(hwnd, x, y, width, 25)
 		b.settingsPages[page] = append(b.settingsPages[page], hwnd)
+		return hwnd
 	}
 
-	label(0, "Orden de los sonidos", 20, 75, 175, b.fontBold)
-	b.setSort = b.mkCtrl("COMBOBOX", "", cbsDropDownL|wsTabStop, idSetSort, dlg, b.fontNorm)
-	moveControl(b.setSort, 206, 70, 270, 150)
-	b.settingsPages[0] = append(b.settingsPages[0], b.setSort)
-	for _, option := range boardview.SortOptions() {
-		pSendMessageW.Call(b.setSort, cbAddString, 0, uintptr(unsafe.Pointer(u16(option.Label))))
+	localized := func(page int, key string, x, y, width int, font uintptr, args ...any) {
+		message := i18n.Msg(key, args...)
+		hwnd := label(page, message.Text(b.settings.Language), x, y, width, font)
+		b.rememberLabel(dlg, hwnd, message)
 	}
-	b.showSortMode()
-	label(0, "Carpeta de audios", 20, 118, 425, b.fontBold)
-	label(0, b.library.SoundsDir(), 20, 151, 330, b.fontSm)
-	assets := b.mkCtrl("BUTTON", "Abrir carpeta", bsOwnerDraw|wsTabStop, idSetAssets, dlg, b.fontSm)
-	moveControl(assets, 360, 146, 116, 31)
+
+	localized(0, "language", 20, 72, 175, b.fontBold)
+	b.setLanguage = b.mkCtrl("COMBOBOX", "", cbsDropDownL|wsTabStop, idSetLanguage, dlg, b.fontNorm)
+	moveControl(b.setLanguage, 206, 67, 270, 150)
+	b.settingsPages[0] = append(b.settingsPages[0], b.setLanguage)
+	for _, lang := range b.languages {
+		pSendMessageW.Call(b.setLanguage, cbAddString, 0, uintptr(unsafe.Pointer(u16(lang.Name()))))
+	}
+	b.showLanguage()
+
+	localized(0, "sort_heading", 20, 116, 175, b.fontBold)
+	b.setSort = b.mkCtrl("COMBOBOX", "", cbsDropDownL|wsTabStop, idSetSort, dlg, b.fontNorm)
+	moveControl(b.setSort, 206, 111, 270, 150)
+	b.settingsPages[0] = append(b.settingsPages[0], b.setSort)
+	b.populateSortOptions()
+
+	localized(0, "assets_folder", 20, 154, 425, b.fontBold)
+	label(0, b.library.SoundsDir(), 20, 187, 330, b.fontSm)
+	assets := b.localizedCtrl("BUTTON", "open_folder", bsOwnerDraw|wsTabStop, idSetAssets, dlg, b.fontSm)
+	moveControl(assets, 360, 182, 116, 31)
 	b.settingsPages[0] = append(b.settingsPages[0], assets)
-	label(0, "Versión instalada: v"+version.Version, 20, 198, 295, b.fontSm)
+	localized(0, "installed_version", 20, 234, 295, b.fontSm, version.Version)
 	repo := b.mkCtrl("BUTTON", "GitHub", bsOwnerDraw|wsTabStop, idSetGitHub, dlg, b.fontSm)
-	moveControl(repo, 360, 190, 116, 31)
+	moveControl(repo, 360, 226, 116, 31)
 	b.settingsPages[0] = append(b.settingsPages[0], repo)
 
-	label(1, "Al disparar un sonido", 20, 75, 450, b.fontBold)
-	label(1, boardview.PlaybackPolicy, 20, 108, 450, b.fontNorm)
+	localized(1, "playback_policy_heading", 20, 75, 450, b.fontBold)
+	localized(1, "playback_policy", 20, 108, 450, b.fontNorm)
 
-	label(2, "Atajos globales", 20, 75, 450, b.fontBold)
-	b.setGlobal = b.mkCtrl("BUTTON", "Escuchar con la ventana minimizada", bsAutoCheck|wsTabStop, idSetGlobal, dlg, b.fontNorm)
+	localized(2, "shortcut_heading", 20, 75, 450, b.fontBold)
+	b.setGlobal = b.localizedCtrl("BUTTON", "shortcuts_minimized", bsAutoCheck|wsTabStop, idSetGlobal, dlg, b.fontNorm)
 	moveControl(b.setGlobal, 20, 106, 450, 31)
 	pSendMessageW.Call(b.setGlobal, bmSetCheck, winBool(b.settings.GlobalHotkeys), 0)
-	lastKey := b.lastKey
-	if lastKey == "" {
-		lastKey = "—"
-	}
-	b.setDiagLbl = b.mkCtrl("STATIC", "Última tecla detectada: "+lastKey, ssLeft|ssEndEllip, 0, dlg, b.fontSm)
+	b.setDiagLbl = b.mkCtrl("STATIC", "", ssLeft|ssEndEllip, 0, dlg, b.fontSm)
+	b.showLastKey()
 	moveControl(b.setDiagLbl, 20, 148, 450, 25)
 	b.settingsPages[2] = append(b.settingsPages[2], b.setGlobal, b.setDiagLbl)
 
-	closeButton := b.mkCtrl("BUTTON", "Cerrar", bsOwnerDraw|wsTabStop, idSetClose, dlg, b.fontNorm)
-	moveControl(closeButton, 384, 250, 92, 34)
+	closeButton := b.localizedCtrl("BUTTON", "close", bsOwnerDraw|wsTabStop, idSetClose, dlg, b.fontNorm)
+	moveControl(closeButton, 384, 286, 92, 34)
 	b.showSettingsPage(0)
 	pShowWindow.Call(dlg, swShow)
 	pSetFocus.Call(b.settingsTabs[0])
@@ -858,7 +893,7 @@ func (b *board) showSettingsPage(selected int) {
 
 func (b *board) showSortMode() {
 	if b.setSort != 0 {
-		for i, option := range boardview.SortOptions() {
+		for i, option := range boardview.SortOptions(b.settings.Language) {
 			if option.Mode == b.library.SortMode() {
 				pSendMessageW.Call(b.setSort, cbSetCurSel, uintptr(i), 0)
 				return
@@ -885,19 +920,23 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 			next := b.settings
 			next.GlobalHotkeys = chk == bstChecked
 			if err := next.Save(b.library.Dir()); err != nil {
-				b.setStatus(boardview.Message("No se pudieron guardar los ajustes", err))
+				b.setStatus(i18n.Msg("settings_save_failed"), err)
 				pSendMessageW.Call(b.setGlobal, bmSetCheck, chk^bstChecked, 0)
 			} else {
 				b.settings = next
 				b.restartInput()
 			}
+		case idSetLanguage:
+			if code == cbnSelChange {
+				b.changeLanguage()
+			}
 		case idSetSort:
 			if code == cbnSelChange {
 				sel, _, _ := pSendMessageW.Call(b.setSort, cbGetCurSel, 0, 0)
-				options := boardview.SortOptions()
+				options := boardview.SortOptions(b.settings.Language)
 				if sel < uintptr(len(options)) {
 					if err := b.library.SortBy(options[sel].Mode); err != nil {
-						b.setStatus(boardview.Message("No se pudo cambiar el orden", err))
+						b.setStatus(i18n.Msg("sort_failed"), err)
 						b.showSortMode()
 					} else {
 						b.rebuildSlots()
@@ -915,8 +954,10 @@ func (b *board) setWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) ui
 		}
 		return 0
 	case wmDestroy:
+		delete(b.localizedLabels, hwnd)
 		b.setDlg = 0
 		b.setSort = 0
+		b.setLanguage = 0
 		b.setDiagLbl = 0
 		b.settingsPages = [3][]uintptr{}
 		b.settingsTabs = [3]uintptr{}
@@ -958,7 +999,7 @@ func (b *board) stopInput() {
 }
 
 func (b *board) playStatus(sound library.Sound, err error) {
-	b.setStatus(boardview.Message(boardview.PlayMessage(sound, err), err))
+	b.setStatus(boardview.PlayMessage(sound, err), err)
 }
 
 func (b *board) playShortcut(key string) bool {
@@ -974,10 +1015,8 @@ func (b *board) handleWake() {
 		select {
 		case ev := <-b.keyEvents:
 			if fmtKey := library.FormatKey(ev.Shortcut); fmtKey != "" {
-				b.lastKey = fmtKey + " (rawinput)"
-				if b.setDiagLbl != 0 {
-					pSetWindowTextW.Call(b.setDiagLbl, uintptr(unsafe.Pointer(u16("Última tecla detectada: "+b.lastKey))))
-				}
+				b.lastKey = b.t("global_key", fmtKey, ev.Backend)
+				b.showLastKey()
 			}
 			foreground, _, _ := pGetForegroundWindow.Call()
 			if !b.capturing && foreground != b.hwnd {
@@ -988,7 +1027,7 @@ func (b *board) handleWake() {
 				if result.Preview && result.Err != nil {
 					b.regionError(result.Err)
 				} else if !result.Preview {
-					b.setStatus(boardview.Message(boardview.FinishMessage(result.Sound, result.Err), result.Err))
+					b.setStatus(boardview.FinishMessage(result.Sound, result.Err), result.Err)
 				}
 			}
 			b.syncEditor()
@@ -996,4 +1035,91 @@ func (b *board) handleWake() {
 			return
 		}
 	}
+}
+
+func (b *board) t(key string, args ...any) string {
+	return b.settings.Language.Text(key, args...)
+}
+
+func setWindowLabel(hwnd uintptr, text string) {
+	pSetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(u16(text))))
+	pInvalidateRect.Call(hwnd, 0, 1)
+}
+
+func (b *board) rememberLabel(owner, hwnd uintptr, message i18n.Message) {
+	if hwnd != 0 {
+		b.localizedLabels[owner] = append(b.localizedLabels[owner], localizedLabel{hwnd, message})
+	}
+}
+
+func (b *board) localizedCtrl(class, key string, style, id, parent, font uintptr) uintptr {
+	message := i18n.Msg(key)
+	hwnd := b.mkCtrl(class, message.Text(b.settings.Language), style, id, parent, font)
+	b.rememberLabel(parent, hwnd, message)
+	return hwnd
+}
+
+func (b *board) showLastKey() {
+	if b.setDiagLbl == 0 {
+		return
+	}
+	key := b.lastKey
+	if key == "" {
+		key = "—"
+	}
+	setWindowLabel(b.setDiagLbl, b.t("last_key", key))
+}
+
+func (b *board) showCaptureError() {
+	if b.capErr != 0 && b.capError != nil {
+		setWindowLabel(b.capErr, boardview.ShortcutError(b.settings.Language, b.capError))
+	}
+}
+
+func (b *board) populateSortOptions() {
+	pSendMessageW.Call(b.setSort, cbResetContent, 0, 0)
+	for _, option := range boardview.SortOptions(b.settings.Language) {
+		pSendMessageW.Call(b.setSort, cbAddString, 0, uintptr(unsafe.Pointer(u16(option.Label))))
+	}
+	b.showSortMode()
+}
+
+func (b *board) showLanguage() {
+	for i, lang := range b.languages {
+		if lang == b.settings.Language {
+			pSendMessageW.Call(b.setLanguage, cbSetCurSel, uintptr(i), 0)
+			return
+		}
+	}
+}
+
+func (b *board) changeLanguage() {
+	sel, _, _ := pSendMessageW.Call(b.setLanguage, cbGetCurSel, 0, 0)
+	if sel >= uintptr(len(b.languages)) || b.languages[sel] == b.settings.Language {
+		return
+	}
+	next := b.settings
+	next.Language = b.languages[sel]
+	if err := next.Save(b.library.Dir()); err != nil {
+		b.setStatus(i18n.Msg("settings_save_failed"), err)
+		b.showLanguage()
+		return
+	}
+	b.settings = next
+	for _, labels := range b.localizedLabels {
+		for _, label := range labels {
+			setWindowLabel(label.hwnd, label.message.Text(next.Language))
+		}
+	}
+	for _, slot := range b.slots {
+		if slot.sound.Key == "" {
+			setWindowLabel(slot.key, b.t("no_shortcut"))
+		}
+		setWindowLabel(slot.menu, b.t("options"))
+	}
+	b.populateSortOptions()
+	b.showLastKey()
+	b.showCaptureError()
+	b.showStatus()
+	b.syncTransport()
 }

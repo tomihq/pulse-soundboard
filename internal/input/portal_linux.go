@@ -252,11 +252,12 @@ import "C"
 
 import (
 	"context"
-	"errors"
 	"runtime/cgo"
 	"strings"
 	"sync"
 	"unsafe"
+
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 )
 
 // PortalBackend uses org.freedesktop.portal.GlobalShortcuts over D-Bus on Wayland.
@@ -312,7 +313,7 @@ func (b *PortalBackend) Start(ctx context.Context, onEvent func(KeyEvent)) error
 
 	st := C.portal_open(C.uintptr_t(h))
 	if st == nil {
-		return errors.New("Portal GlobalShortcuts no disponible en esta sesión Wayland")
+		return i18n.Msg("error_portal")
 	}
 	b.mu.Lock()
 	b.st = st

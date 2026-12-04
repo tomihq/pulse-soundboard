@@ -2,9 +2,9 @@ package board
 
 import (
 	"context"
-	"errors"
 
 	"github.com/tomihq/live-engine-soundboard/internal/audio"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
@@ -28,7 +28,7 @@ type preparation struct {
 
 func (p *Playback) prepare(sound library.Sound, path string, gain float64, preview bool) error {
 	if p.prepared == nil {
-		return errors.New("Salida de audio editado no disponible")
+		return i18n.Msg("error_editor_output")
 	}
 	p.stopMatching(sound.ID, preview)
 	ctx, cancel := context.WithCancel(p.ctx)
@@ -152,7 +152,7 @@ func (p *Playback) CloseEditor() {
 func (p *Playback) Preview(region library.Region, volume int) error {
 	e, ready := p.EditorResult()
 	if !ready {
-		return errors.New("El audio se está analizando")
+		return i18n.Msg("error_editor_analyzing")
 	}
 	if e.Err != nil {
 		return e.Err
@@ -167,7 +167,7 @@ func (p *Playback) Preview(region library.Region, volume int) error {
 
 func (p *Playback) SaveEditor(name string, volume int, region library.Region) (library.Sound, error) {
 	if p.editor == nil {
-		return library.Sound{}, errors.New("El editor está cerrado")
+		return library.Sound{}, i18n.Msg("error_editor_closed")
 	}
 	duration := 0
 	if e, ready := p.EditorResult(); ready && e.Err == nil {

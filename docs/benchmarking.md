@@ -59,10 +59,10 @@ The repository includes portable tests and an opt-in Windows endpoint test. This
 
 ## Ubuntu window cleanup
 
-1. Start the GUI from a terminal to capture its PID. Use `live-engine-soundboard-ui` for the installed package, or `./live-engine-soundboard-ui` from the extracted portable archive.
+1. Start the GUI from a terminal to capture its PID. Use `pulse-soundboard` for the installed package, or `./pulse-soundboard` from the extracted portable archive.
 
    ```bash
-   ./live-engine-soundboard-ui &
+   ./pulse-soundboard &
    app_pid=$!
    ```
 

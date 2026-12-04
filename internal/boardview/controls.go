@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/tomihq/live-engine-soundboard/internal/board"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
 
@@ -24,22 +25,22 @@ type MenuItem struct {
 	Enabled bool
 }
 
-func ClipMenu(index, count int) []MenuItem {
+func ClipMenu(lang i18n.Language, index, count int) []MenuItem {
 	return []MenuItem{
-		{EditClip, "Editar sonido…", true},
-		{BindClip, "Asignar atajo…", true},
-		{DuplicateClip, "Duplicar", true},
-		{MoveClipEarlier, "Mover antes", index > 0},
-		{MoveClipLater, "Mover después", index+1 < count},
-		{RemoveClip, "Eliminar sonido", true},
+		{EditClip, lang.Text("edit_sound_menu"), true},
+		{BindClip, lang.Text("bind_shortcut_menu"), true},
+		{DuplicateClip, lang.Text("duplicate"), true},
+		{MoveClipEarlier, lang.Text("move_earlier"), index > 0},
+		{MoveClipLater, lang.Text("move_later"), index+1 < count},
+		{RemoveClip, lang.Text("remove_sound"), true},
 	}
 }
 
-func DuplicateMessage(sound library.Sound, err error) string {
+func DuplicateMessage(sound library.Sound, err error) i18n.Message {
 	if err != nil {
-		return "No se pudo duplicar el sonido"
+		return i18n.Msg("duplicate_failed")
 	}
-	return "Duplicado: " + sound.Name
+	return i18n.Msg("duplicate_success", sound.Name)
 }
 
 func (a ClipAction) Direction() int {
@@ -60,39 +61,37 @@ type PlaybackControls struct {
 	StopEnabled  bool
 }
 
-func Transport(state board.PlaybackState) PlaybackControls {
-	controls := PlaybackControls{PauseLabel: "Pausar"}
+func Transport(lang i18n.Language, state board.PlaybackState) PlaybackControls {
+	controls := PlaybackControls{PauseLabel: lang.Text("pause")}
 	if !state.HasPlayback {
 		return controls
 	}
 	controls.StopEnabled = true
 	controls.PauseEnabled = state.CanPause
-	controls.Badge = PlaybackBadge(state.Paused)
+	controls.Badge = PlaybackBadge(lang, state.Paused)
 	if state.Paused {
-		controls.PauseLabel = "Reanudar"
+		controls.PauseLabel = lang.Text("resume")
 	}
 	return controls
 }
 
-func PlaybackBadge(paused bool) string {
+func PlaybackBadge(lang i18n.Language, paused bool) string {
 	if paused {
-		return "En pausa"
+		return lang.Text("badge_paused")
 	}
-	return "En reproducción"
+	return lang.Text("badge_playing")
 }
 
-func PauseMessage(state board.PlaybackState, err error) string {
+func PauseMessage(state board.PlaybackState, err error) i18n.Message {
 	if err != nil {
-		return "No se pudo cambiar la pausa"
+		return i18n.Msg("pause_failed")
 	}
 	if state.Paused {
-		return "Reproducción en pausa"
+		return i18n.Msg("playback_paused")
 	}
-	return "Reproducción reanudada"
+	return i18n.Msg("playback_resumed")
 }
 
 func EditorDetails(sound library.Sound) string {
 	return strings.ToUpper(strings.TrimPrefix(sound.Ext, "."))
 }
-
-const PlaybackPolicy = "Interrumpir el sonido anterior"

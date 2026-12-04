@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/tomihq/live-engine-soundboard/internal/board"
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
 
@@ -27,7 +28,7 @@ type Player struct {
 func NewPlayer(clip playback.Clip) (*Player, error) {
 	executable, err := exec.LookPath("pw-play")
 	if err != nil {
-		return nil, errors.New("pw-play is required (Ubuntu package: pipewire-bin)")
+		return nil, i18n.Msg("error_pipewire_dependency")
 	}
 	player := &Player{executable: executable}
 	if clip.Frames() > 0 {

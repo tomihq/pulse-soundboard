@@ -9,10 +9,10 @@ import (
 
 func AvailableBackends() []BackendInfo {
 	return []BackendInfo{
-		{ID: "auto", Label: "Automático (recomendado)"},
-		{ID: "portal", Label: "Wayland — Global Shortcuts Portal"},
-		{ID: "xinput2", Label: "X11 — XInput2 (escucha pasiva)"},
-		{ID: "evdev", Label: "Direct input — evdev (/dev/input)"},
+		{ID: "auto", LabelKey: "backend_auto"},
+		{ID: "portal", LabelKey: "backend_portal"},
+		{ID: "xinput2", LabelKey: "backend_xinput2"},
+		{ID: "evdev", LabelKey: "backend_evdev"},
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/tomihq/live-engine-soundboard/internal/i18n"
 	"github.com/tomihq/live-engine-soundboard/internal/jsonfile"
 )
 
@@ -115,7 +116,7 @@ func (l *Library) Import(paths []string) ImportResult {
 	var failures []error
 	for _, path := range paths {
 		if path == "" {
-			failures = append(failures, errors.New("Solo se pueden importar archivos locales"))
+			failures = append(failures, i18n.Msg("error_local_import"))
 			continue
 		}
 		sound, err := l.Add(path)
@@ -145,7 +146,7 @@ func (l *Library) Add(path string) (Sound, error) {
 		return Sound{}, err
 	}
 	if !info.Mode().IsRegular() || info.Size() == 0 {
-		return Sound{}, errors.New("expected a nonempty audio file")
+		return Sound{}, i18n.Msg("error_empty_audio")
 	}
 	src, err := os.Open(path)
 	if err != nil {
@@ -176,7 +177,7 @@ func (l *Library) Add(path string) (Sound, error) {
 }
 
 // Duplicate creates a new sound that uses the same imported file.
-func (l *Library) Duplicate(id int) (Sound, error) {
+func (l *Library) Duplicate(id int, lang i18n.Language) (Sound, error) {
 	sound, found := l.Find(id)
 	if !found {
 		return Sound{}, fmt.Errorf("sound %d not found", id)
@@ -187,7 +188,7 @@ func (l *Library) Duplicate(id int) (Sound, error) {
 	sound.AssetID = sound.assetID()
 	sound.ID = l.data.NextID
 	sound.Key = ""
-	sound.Name += " (copia)"
+	sound.Name = lang.Text("duplicate_name", sound.Name)
 	if err := l.appendSound(sound); err != nil {
 		return Sound{}, err
 	}
@@ -241,7 +242,7 @@ func (l *Library) AssignShortcut(id int, key string) (Sound, error) {
 func (l *Library) update(sound Sound) (Sound, error) {
 	key := NormalizeKey(sound.Key)
 	if sound.Key != "" && key == "" {
-		return Sound{}, errors.New("Tecla o combinación no soportada")
+		return Sound{}, i18n.Msg("error_shortcut_unsupported")
 	}
 	sound.Key = key
 	next := l.data
@@ -408,7 +409,7 @@ func (s Sound) assetID() int {
 
 func (s Sound) validate() error {
 	if s.ID < 1 || strings.TrimSpace(s.Name) == "" || strings.ContainsFunc(s.Name, unicode.IsControl) {
-		return errors.New("provide a sound name without control characters")
+		return i18n.Msg("error_sound_name")
 	}
 	if s.AssetID < 0 || s.AssetID > s.ID {
 		return fmt.Errorf("invalid audio asset ID %d for sound %d", s.AssetID, s.ID)
@@ -417,7 +418,7 @@ func (s Sound) validate() error {
 		return fmt.Errorf("unsupported audio extension %q", s.Ext)
 	}
 	if s.Key != "" && !ValidKey(s.Key) {
-		return errors.New("tecla o combinación no soportada")
+		return i18n.Msg("error_shortcut_unsupported")
 	}
 	if s.Region != (Region{}) {
 		if _, err := s.Region.Bounds(2147483647); err != nil {
