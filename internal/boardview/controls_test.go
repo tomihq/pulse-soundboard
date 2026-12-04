@@ -13,12 +13,12 @@ func TestTransportReflectsPlaybackState(t *testing.T) {
 		want  PlaybackControls
 	}{
 		{"idle", board.PlaybackState{}, PlaybackControls{PauseLabel: "Pausar"}},
-		{"playing", board.PlaybackState{ActiveID: 4, CanPause: true},
-			PlaybackControls{ActiveID: 4, Badge: "En reproducción", PauseLabel: "Pausar", PauseEnabled: true, StopEnabled: true}},
-		{"paused", board.PlaybackState{ActiveID: 4, CanPause: true, Paused: true},
-			PlaybackControls{ActiveID: 4, Badge: "En pausa", PauseLabel: "Reanudar", PauseEnabled: true, StopEnabled: true}},
-		{"without pause", board.PlaybackState{ActiveID: 4},
-			PlaybackControls{ActiveID: 4, Badge: "En reproducción", PauseLabel: "Pausar", StopEnabled: true}},
+		{"playing", board.PlaybackState{HasPlayback: true, CanPause: true},
+			PlaybackControls{Badge: "En reproducción", PauseLabel: "Pausar", PauseEnabled: true, StopEnabled: true}},
+		{"paused", board.PlaybackState{HasPlayback: true, CanPause: true, Paused: true},
+			PlaybackControls{Badge: "En pausa", PauseLabel: "Reanudar", PauseEnabled: true, StopEnabled: true}},
+		{"without pause", board.PlaybackState{HasPlayback: true},
+			PlaybackControls{Badge: "En reproducción", PauseLabel: "Pausar", StopEnabled: true}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

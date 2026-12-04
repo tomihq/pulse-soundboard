@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/tomihq/live-engine-soundboard/internal/board"
 	"github.com/tomihq/live-engine-soundboard/internal/playback"
 )
+
+var mciRunID atomic.Uint64
 
 var sendMCIString = syscall.NewLazyDLL("winmm.dll").NewProc("mciSendStringW")
 
@@ -34,19 +37,20 @@ func StartFile(_ context.Context, path string, gain float64, done func(error)) (
 			}
 		}
 	}
-	if err := openMCIFile(path, gain, func(command string) error { return mci(command, 0) }); err != nil {
+	alias := fmt.Sprintf("pulse_sound_%d", mciRunID.Add(1))
+	if err := openMCIFile(path, alias, gain, func(command string) error { return mci(command, 0) }); err != nil {
 		return board.Output{}, err
 	}
 	window, err := newMCINotifier(done)
 	if err != nil {
-		_ = mci("close pulse_sound", 0)
+		_ = mci("close "+alias, 0)
 		return board.Output{}, err
 	}
 	closeFile := func() {
-		_ = mci("close pulse_sound", 0)
+		_ = mci("close "+alias, 0)
 		destroyMCIWindow(window)
 	}
-	if err := mci("play pulse_sound notify", window); err != nil {
+	if err := mci("play "+alias+" notify", window); err != nil {
 		closeFile()
 		return board.Output{}, err
 	}
@@ -54,9 +58,9 @@ func StartFile(_ context.Context, path string, gain float64, done func(error)) (
 		Stop: closeFile,
 		SetPaused: func(paused bool) error {
 			if paused {
-				return mci("pause pulse_sound", 0)
+				return mci("pause "+alias, 0)
 			}
-			return mci("resume pulse_sound", 0)
+			return mci("resume "+alias, 0)
 		},
 	}, nil
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/tomihq/live-engine-soundboard/internal/audio"
+	"slices"
 	"sync"
+
+	"github.com/tomihq/live-engine-soundboard/internal/audio"
 
 	"github.com/tomihq/live-engine-soundboard/internal/library"
 )
@@ -20,9 +22,9 @@ type Output struct {
 type StartFile func(context.Context, string, float64, func(error)) (Output, error)
 
 type PlaybackState struct {
-	ActiveID int
-	Paused   bool
-	CanPause bool
+	Paused      bool
+	CanPause    bool
+	HasPlayback bool
 }
 
 type Playback struct {
@@ -30,7 +32,7 @@ type Playback struct {
 	library  *library.Library
 	output   StartFile
 	notify   func()
-	active   *playbackRun
+	runs     []*playbackRun
 	prepared StartPrepared
 	editor   *Editor
 	waves    map[string]audio.Waveform
@@ -58,28 +60,57 @@ func NewPlayback(ctx context.Context, lib *library.Library, output StartFile, no
 }
 
 func (p *Playback) State() PlaybackState {
-	if p.active == nil {
-		return PlaybackState{}
+	var state PlaybackState
+	for _, run := range p.runs {
+		state.HasPlayback = true
+		if run.preview {
+			continue
+		}
+		if run.canPause() {
+			state.Paused = (!state.CanPause || state.Paused) && run.paused
+			state.CanPause = true
+		}
 	}
-	id := p.active.sound.ID
-	if p.active.preview {
-		id = 0
-	}
-	return PlaybackState{ActiveID: id, Paused: p.active.paused, CanPause: p.active.output.SetPaused != nil}
+	return state
 }
 
-func (p *Playback) ActiveID() int { return p.State().ActiveID }
+func (run *playbackRun) canPause() bool {
+	return run.pending != nil || run.output.SetPaused != nil
+}
+
+func (p *Playback) SoundState(id int) PlaybackState {
+	for _, run := range p.runs {
+		if !run.preview && run.sound.ID == id {
+			return PlaybackState{Paused: run.paused, CanPause: run.canPause(), HasPlayback: true}
+		}
+	}
+	return PlaybackState{}
+}
 
 func (p *Playback) TogglePause() error {
-	run := p.active
-	if run == nil || run.output.SetPaused == nil {
+	paused := !p.State().Paused
+	var result error
+	available := false
+	for _, run := range p.runs {
+		if run.preview || !run.canPause() {
+			continue
+		}
+		available = true
+		if run.paused == paused {
+			continue
+		}
+		if run.output.SetPaused != nil {
+			if err := run.output.SetPaused(paused); err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+		}
+		run.paused = paused
+	}
+	if !available {
 		return errors.New("No hay una reproducción que se pueda pausar")
 	}
-	if err := run.output.SetPaused(!run.paused); err != nil {
-		return err
-	}
-	run.paused = !run.paused
-	return nil
+	return result
 }
 
 func (p *Playback) PlayID(id int) (library.Sound, error) {
@@ -112,9 +143,9 @@ func (p *Playback) Play(sound library.Sound) error {
 	})
 }
 
-// Start replaces the current sound. The terminal uses this for the probe clip.
+// Start adds a sound to the board, restarting its previous run if needed.
 func (p *Playback) Start(sound library.Sound, start func(func(error)) (Output, error)) error {
-	p.Stop()
+	p.stopMatching(sound.ID, false)
 	run := &playbackRun{sound: sound, done: make(chan error, 1)}
 	output, err := start(func(err error) {
 		select {
@@ -127,43 +158,62 @@ func (p *Playback) Start(sound library.Sound, start func(func(error)) (Output, e
 		return err
 	}
 	run.output = output
-	p.active = run
+	p.runs = append(p.runs, run)
 	return nil
 }
 
 func (p *Playback) Stop() {
-	if p.active != nil {
-		run := p.active
-		p.active = nil
-		if run.pending != nil {
-			run.pending.cancel()
-			<-run.pending.finished
+	for len(p.runs) > 0 {
+		p.stopRun(len(p.runs) - 1)
+	}
+}
+
+func (p *Playback) stopMatching(id int, preview bool) {
+	for i := len(p.runs) - 1; i >= 0; i-- {
+		run := p.runs[i]
+		if run.preview == preview && (preview || run.sound.ID == id) {
+			p.stopRun(i)
 		}
-		if run.output.Stop != nil {
-			run.output.Stop()
-		}
+	}
+}
+
+func (p *Playback) stopRun(i int) {
+	run := p.runs[i]
+	p.runs = slices.Delete(p.runs, i, i+1)
+	if run.pending != nil {
+		run.pending.cancel()
+		<-run.pending.finished
+	}
+	if run.output.Stop != nil {
+		run.output.Stop()
 	}
 }
 
 func (p *Playback) Remove(id int) error {
-	if p.active != nil && p.active.sound.ID == id {
-		p.Stop()
-	}
+	p.stopMatching(id, false)
 	return p.library.Remove(id)
 }
 
-// Finished consumes completion for the current sound. A wake from an earlier
-// sound cannot finish its replacement because each run owns its result channel.
-func (p *Playback) Finished() (library.Sound, error, bool) {
-	if p.active != nil {
-		p.pollPreparation()
+type Completion struct {
+	Sound   library.Sound
+	Err     error
+	Preview bool
+}
+
+// Finished consumes available results on the owning event loop. Each run owns
+// its result channel, so a late callback cannot end another run.
+func (p *Playback) Finished() []Completion {
+	var finished []Completion
+	for i := 0; i < len(p.runs); {
+		run := p.runs[i]
+		p.pollPreparation(run)
 		select {
-		case err := <-p.active.done:
-			sound := p.active.sound
-			p.Stop()
-			return sound, err, true
+		case err := <-run.done:
+			finished = append(finished, Completion{Sound: run.sound, Err: err, Preview: run.preview})
+			p.stopRun(i)
 		default:
+			i++
 		}
 	}
-	return library.Sound{}, nil, false
+	return finished
 }

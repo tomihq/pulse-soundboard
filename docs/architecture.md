@@ -15,25 +15,25 @@ Platform integrations handle OS-specific operations such as file pickers, global
 | Control | State or effect |
 | --- | --- |
 | Import audio or drop files | The library owns the imported copies and publishes the updated catalog. Canceling the picker leaves the catalog as it was. |
-| Sound tile or assigned shortcut | Starts the selected sound and replaces the current run. The board projects the active sound to both interfaces. |
-| Pause, resume, stop all | Pause and resume change the displayed phase after the output accepts the command. Stop and natural completion return the board to idle. Pause and stop are disabled while idle. |
+| Sound tile or assigned shortcut | Starts the selected sound alongside other buttons. Triggering the same button again restarts that button. The board exposes playback state for each button. |
+| Pause, resume, stop all | Pause and resume apply to the board sounds. Stop releases every output, including any preview. Each natural completion clears its own button state. |
 | Edit sound | The editor holds the name, clip volume, range, fades and loop in a draft. Save validates and persists them together. Cancel discards the draft. Zero or blank end selects the end of the source. |
-| Preview | The draft uses the same PCM preparation as the saved button. It replaces the active run on the current output. Closing the editor stops its preview. |
+| Preview | The draft uses the same PCM preparation as the saved button. The preview can play alongside board sounds. Starting another preview replaces the previous preview, and closing the editor stops the preview. |
 | Assign or remove shortcut | The library validates and stores the assignment. A conflict leaves the capture dialog open with the name of the sound holding the shortcut. |
 | Duplicate | The library creates a separate button with the same imported audio and initial clip settings. The new button starts without a shortcut. |
 | Move earlier or later | The library persists the new order and switches to manual. The menu enables moves within the bounds of the board. |
 | Remove sound | Playback stops if that button is active. The library removes its entry and deletes the imported file when the last button using it is removed. |
 | Volume | The sliders display the master, clip and effective levels. Releasing a slider saves the adjustment. Reset restores every level to 100% in one catalog update. |
-| Settings | Settings displays the current playback policy and applies changes to ordering and input preferences. |
+| Settings | Settings applies changes to ordering and input preferences. |
 
-Playback combines the saved master and clip percentages into a linear gain at each trigger. Platform outputs receive this gain. The catalog defaults to a master of 100% for older libraries and preserves an explicit 0%.
+Playback combines the saved master and clip percentages into a linear gain at each trigger. Platform outputs receive this gain per stream. The system audio engine mixes simultaneous streams at the output. The catalog defaults to a master of 100% for older libraries and preserves an explicit 0%.
 
 Shared audio analysis reads WAV, MP3, Ogg Vorbis and Ogg Opus in blocks. Buttons sharing one file reuse its waveform in memory. A prepared selection is limited to 120 seconds. The waveform can represent longer sources and a short selection can be taken from anywhere in them.
 
 ## Platform boundaries
 
 - `internal/playback` owns decoded stereo PCM and per-playback cursors. It has no device, input, filesystem or process dependencies.
-- `internal/board` owns playback state and decides when to replace or stop a sound. It accepts an audio output from the caller. `internal/boardview` provides shared display text and sort options for the desktop interfaces.
+- `internal/board` owns the simultaneous runs and decides when to start, restart, pause or stop them. It accepts an audio output from the caller. `internal/boardview` provides shared display text and sort options for the desktop interfaces.
 - `internal/audio` loads local WAV files into the shared clip model. The common CLI handles WAV selection and the built-in tone.
 - `internal/platform/windows` owns the WASAPI stream, event waits, drain and device lifecycle. `internal/hotkeys` owns Win32 shortcut registration and message delivery.
 - `internal/library` owns sound IDs, metadata, copied imports, shortcut conflicts, and sort mode. It saves the board order and sort mode together in the catalog, and reads the legacy preference from settings for older catalogs. `internal/input` owns input backend preferences. Each platform adapter holds an exclusive lock while the app has the library open.

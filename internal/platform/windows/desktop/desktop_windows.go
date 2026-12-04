@@ -382,10 +382,7 @@ func (b *board) syncTransport() {
 	pEnableWindow.Call(b.btnPause, winBool(controls.PauseEnabled))
 	pSetWindowTextW.Call(b.btnPause, uintptr(unsafe.Pointer(u16(controls.PauseLabel))))
 	for _, slot := range b.slots {
-		badge := ""
-		if slot.sound.ID == controls.ActiveID {
-			badge = controls.Badge
-		}
+		badge := boardview.Transport(b.playback.SoundState(slot.sound.ID)).Badge
 		pSetWindowTextW.Call(slot.state, uintptr(unsafe.Pointer(u16(badge))))
 		pInvalidateRect.Call(slot.play, 0, 1)
 	}
@@ -430,6 +427,7 @@ func (b *board) mainWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 			b.openImportDialog()
 		case idBtnStop:
 			b.playback.Stop()
+			b.syncEditor()
 			b.setStatus("Detenido")
 		case idBtnPause:
 			err := b.playback.TogglePause()
@@ -469,7 +467,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		for _, slot := range b.slots {
 			card := slot.bounds
 			background, border := b.brCard, b.brBorder
-			if slot.sound.ID == b.playback.ActiveID() {
+			if b.playback.SoundState(slot.sound.ID).HasPlayback {
 				background, border = b.brCardPl, b.brAccent
 			}
 			pFillRect.Call(hdc, uintptr(unsafe.Pointer(&card)), background)
@@ -486,7 +484,7 @@ func (b *board) gridWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) u
 		pSetBkMode.Call(wParam, 1)
 		pSetTextColor.Call(wParam, rgb(0xF3, 0xF3, 0xF5))
 		for _, s := range b.slots {
-			if (lParam == s.key || lParam == s.state) && s.sound.ID == b.playback.ActiveID() {
+			if (lParam == s.key || lParam == s.state) && b.playback.SoundState(s.sound.ID).HasPlayback {
 				return b.brCardPl
 			}
 		}
@@ -568,7 +566,7 @@ func (b *board) drawButton(dis *drawItemStruct, inGrid bool) {
 		textArea.left += 8
 		textArea.right -= 8
 		background = b.brCard
-		if index := b.slotIndex(dis.hwndItem); index >= 0 && b.slots[index].sound.ID == b.playback.ActiveID() {
+		if index := b.slotIndex(dis.hwndItem); index >= 0 && b.playback.SoundState(b.slots[index].sound.ID).HasPlayback {
 			background, border = b.brCardPl, b.brAccent
 		}
 	}
@@ -986,12 +984,11 @@ func (b *board) handleWake() {
 				b.playShortcut(ev.Shortcut)
 			}
 		default:
-			preview := b.playback.Previewing()
-			if sound, err, finished := b.playback.Finished(); finished {
-				if preview && err != nil {
-					b.regionError(err)
-				} else if !preview {
-					b.setStatus(boardview.Message(boardview.FinishMessage(sound, err), err))
+			for _, result := range b.playback.Finished() {
+				if result.Preview && result.Err != nil {
+					b.regionError(result.Err)
+				} else if !result.Preview {
+					b.setStatus(boardview.Message(boardview.FinishMessage(result.Sound, result.Err), result.Err))
 				}
 			}
 			b.syncEditor()

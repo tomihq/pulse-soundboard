@@ -54,7 +54,6 @@ func (a ClipAction) Direction() int {
 }
 
 type PlaybackControls struct {
-	ActiveID     int
 	Badge        string
 	PauseLabel   string
 	PauseEnabled bool
@@ -62,18 +61,24 @@ type PlaybackControls struct {
 }
 
 func Transport(state board.PlaybackState) PlaybackControls {
-	controls := PlaybackControls{ActiveID: state.ActiveID, PauseLabel: "Pausar"}
-	if state.ActiveID == 0 {
+	controls := PlaybackControls{PauseLabel: "Pausar"}
+	if !state.HasPlayback {
 		return controls
 	}
 	controls.StopEnabled = true
 	controls.PauseEnabled = state.CanPause
-	controls.Badge = "En reproducción"
+	controls.Badge = PlaybackBadge(state.Paused)
 	if state.Paused {
-		controls.Badge = "En pausa"
 		controls.PauseLabel = "Reanudar"
 	}
 	return controls
+}
+
+func PlaybackBadge(paused bool) string {
+	if paused {
+		return "En pausa"
+	}
+	return "En reproducción"
 }
 
 func PauseMessage(state board.PlaybackState, err error) string {

@@ -177,6 +177,7 @@ func (b *board) panelWndProc(hwnd uintptr, message uint32, wParam, lParam uintpt
 	case wmDestroy:
 		if hwnd == b.editDlg {
 			b.playback.CloseEditor()
+			b.syncTransport()
 			b.region = regionControls{}
 			b.editDlg, b.editName, b.editError = 0, 0, 0
 			b.editVolume, b.editEffective = 0, 0

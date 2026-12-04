@@ -1285,7 +1285,7 @@ void board_status(BoardView *view, const char *message, int is_error) {
     }
 }
 
-void board_transport(BoardView *view, int64_t active, int can_pause, int can_stop, int paused, const char *pause_label, const char *badge) {
+void board_transport(BoardView *view, const int64_t *active, size_t count, int can_pause, int can_stop, const char *pause_label, const char *playing_badge, const char *paused_badge) {
     gtk_widget_set_sensitive(view->stop, can_stop);
     gtk_widget_set_sensitive(view->pause, can_pause);
     gtk_button_set_label(GTK_BUTTON(view->pause), pause_label);
@@ -1299,10 +1299,16 @@ void board_transport(BoardView *view, int64_t active, int can_pause, int can_sto
         gtk_style_context_remove_class(slot_style, "playing");
         gtk_style_context_remove_class(slot_style, "paused");
         GtkWidget *label = g_object_get_data(G_OBJECT(slot), "clip-state");
-        gtk_label_set_text(GTK_LABEL(label), id == active ? badge : "");
-        if (id == active) {
-            gtk_style_context_add_class(slot_style, paused ? "paused" : "playing");
+        const char *badge = "";
+        for (size_t i = 0; i < count; i++) {
+            if (active[i] == id || active[i] == -id) {
+                gboolean paused = active[i] < 0;
+                badge = paused ? paused_badge : playing_badge;
+                gtk_style_context_add_class(slot_style, paused ? "paused" : "playing");
+                break;
+            }
         }
+        gtk_label_set_text(GTK_LABEL(label), badge);
     }
     g_list_free(children);
 }

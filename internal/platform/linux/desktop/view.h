@@ -33,7 +33,7 @@ void board_add_volume_row(GtkWidget *dialog, int64_t id, const char *name, int l
 void board_show_slots(BoardView *view, int has_slots);
 void board_scroll_to_last(BoardView *view);
 void board_status(BoardView *view, const char *message, int is_error);
-void board_transport(BoardView *view, int64_t active, int can_pause, int can_stop, int paused, const char *pause_label, const char *badge);
+void board_transport(BoardView *view, const int64_t *active, size_t count, int can_pause, int can_stop, const char *pause_label, const char *playing_badge, const char *paused_badge);
 void board_set_settings_state(BoardView *view, int global_enabled, const char *backend_mode,
     const char *sort_mode, const char *assets_dir, const char *backend_status);
 void board_set_last_key(BoardView *view, const char *label);

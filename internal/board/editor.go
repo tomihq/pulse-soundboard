@@ -30,10 +30,10 @@ func (p *Playback) prepare(sound library.Sound, path string, gain float64, previ
 	if p.prepared == nil {
 		return errors.New("Salida de audio editado no disponible")
 	}
-	p.Stop()
+	p.stopMatching(sound.ID, preview)
 	ctx, cancel := context.WithCancel(p.ctx)
 	job := &preparation{cancel: cancel, finished: make(chan struct{}), gain: gain, path: path}
-	p.active = &playbackRun{sound: sound, pending: job, preview: preview, done: make(chan error, 1)}
+	p.runs = append(p.runs, &playbackRun{sound: sound, pending: job, preview: preview, done: make(chan error, 1)})
 	if p.cached.path == path && p.cached.region == sound.Region {
 		job.clip = p.cached.clip
 		close(job.finished)
@@ -50,8 +50,7 @@ func (p *Playback) prepare(sound library.Sound, path string, gain float64, previ
 	return nil
 }
 
-func (p *Playback) pollPreparation() {
-	run := p.active
+func (p *Playback) pollPreparation(run *playbackRun) {
 	job := run.pending
 	if job == nil {
 		return
@@ -76,8 +75,18 @@ func (p *Playback) pollPreparation() {
 			}
 		})
 	}
+	if err == nil && run.paused {
+		if run.output.SetPaused == nil {
+			run.paused = false
+		} else {
+			err = run.output.SetPaused(true)
+		}
+	}
 	if err != nil {
-		run.done <- err
+		select {
+		case run.done <- err:
+		default:
+		}
 	}
 }
 
@@ -137,9 +146,7 @@ func (p *Playback) CloseEditor() {
 		<-p.editor.ready
 		p.editor = nil
 	}
-	if p.active != nil && p.active.preview {
-		p.Stop()
-	}
+	p.StopPreview()
 }
 
 func (p *Playback) Preview(region library.Region, volume int) error {
@@ -171,9 +178,13 @@ func (p *Playback) SaveEditor(name string, volume int, region library.Region) (l
 
 func (p *Playback) Shutdown() { p.CloseEditor(); p.Stop(); p.jobs.Wait() }
 
-func (p *Playback) Previewing() bool { return p.active != nil && p.active.preview }
-func (p *Playback) StopPreview() {
-	if p.Previewing() {
-		p.Stop()
+func (p *Playback) Previewing() bool {
+	for _, run := range p.runs {
+		if run.preview {
+			return true
+		}
 	}
+	return false
 }
+
+func (p *Playback) StopPreview() { p.stopMatching(0, true) }

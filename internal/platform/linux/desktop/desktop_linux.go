@@ -165,20 +165,31 @@ func (b *board) addSlot(sound library.Sound, index, count int) {
 func (b *board) syncTransport() {
 	state := b.playback.State()
 	controls := boardview.Transport(state)
-	var canPause, canStop, paused C.int
+	var canPause, canStop C.int
 	if controls.PauseEnabled {
 		canPause = 1
 	}
 	if controls.StopEnabled {
 		canStop = 1
 	}
-	if state.Paused {
-		paused = 1
+	active := make([]C.int64_t, 0)
+	for _, sound := range b.library.Sounds() {
+		state := b.playback.SoundState(sound.ID)
+		if state.HasPlayback {
+			id := C.int64_t(sound.ID)
+			if state.Paused {
+				id = -id
+			}
+			active = append(active, id)
+		}
 	}
-	label, badge := C.CString(controls.PauseLabel), C.CString(controls.Badge)
-	C.board_transport(b.view, C.int64_t(controls.ActiveID), canPause, canStop, paused, label, badge)
+	label := C.CString(controls.PauseLabel)
+	playing := C.CString(boardview.PlaybackBadge(false))
+	paused := C.CString(boardview.PlaybackBadge(true))
+	C.board_transport(b.view, unsafe.SliceData(active), C.size_t(len(active)), canPause, canStop, label, playing, paused)
 	C.free(unsafe.Pointer(label))
-	C.free(unsafe.Pointer(badge))
+	C.free(unsafe.Pointer(playing))
+	C.free(unsafe.Pointer(paused))
 }
 
 func (b *board) status(message string, err error) {
@@ -415,6 +426,7 @@ func boardGoAction(handle C.uintptr_t, action C.int, id C.int64_t) {
 		b.playStatus(b.playback.PlayID(int(id)))
 	case C.BOARD_STOP:
 		b.playback.Stop()
+		b.syncEditor()
 		b.status("Detenido", nil)
 	case C.BOARD_PAUSE:
 		err := b.playback.TogglePause()
@@ -507,11 +519,13 @@ func boardGoRegion(handle C.uintptr_t, action C.int, name *C.char, level C.int, 
 	b := cgo.Handle(handle).Value().(*board)
 	if action == 2 {
 		b.playback.CloseEditor()
+		b.syncTransport()
 		return nil
 	}
 	if action == 1 && b.playback.Previewing() {
 		b.playback.StopPreview()
 		b.syncEditor()
+		b.syncTransport()
 		return nil
 	}
 	region, err := boardview.ParseRegion(C.GoString(start), C.GoString(end), C.GoString(in), C.GoString(out), loop != 0)
@@ -657,14 +671,13 @@ func boardGoWake(handle C.uintptr_t) {
 	}
 
 checkPlayback:
-	preview := b.playback.Previewing()
-	if sound, err, finished := b.playback.Finished(); finished {
-		if preview && err != nil {
-			msg := C.CString(err.Error())
+	for _, result := range b.playback.Finished() {
+		if result.Preview && result.Err != nil {
+			msg := C.CString(result.Err.Error())
 			C.board_editor_error(b.view, msg)
 			C.free(unsafe.Pointer(msg))
-		} else if !preview {
-			b.status(boardview.FinishMessage(sound, err), err)
+		} else if !result.Preview {
+			b.status(boardview.FinishMessage(result.Sound, result.Err), result.Err)
 		}
 	}
 	b.syncEditor()

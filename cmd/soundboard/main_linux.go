@@ -66,8 +66,8 @@ func (o platformOptions) run(clip playback.Clip) error {
 		case <-ctx.Done():
 			return nil
 		case <-wake:
-			if _, err, finished := boardPlayback.Finished(); finished {
-				reportError(err)
+			for _, result := range boardPlayback.Finished() {
+				reportError(result.Err)
 			}
 		case cmd := <-commands:
 			if strings.EqualFold(cmd.text, "quit") {

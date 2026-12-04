@@ -79,12 +79,25 @@ func TestDraftAndShortcutUseSameAudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	await(func() bool { p.Finished(); return len(rendered) == 1 })
-	if p.ActiveID() != 0 || !p.Previewing() {
+	if p.SoundState(sound.ID).HasPlayback || !p.Previewing() {
 		t.Fatal("preview was shown as a playing board sound")
+	}
+	var boardStopped bool
+	if err := p.Start(duplicate, func(func(error)) (Output, error) {
+		return Output{Stop: func() { boardStopped = true }}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Previewing() || !p.SoundState(duplicate.ID).HasPlayback {
+		t.Fatal("preview and board sound should coexist")
 	}
 	p.CloseEditor()
 	if saved, _ := lib.Find(sound.ID); saved.Region != (library.Region{}) || saved.Volume != 100 || stopped != 1 {
 		t.Fatalf("Cancel changed the saved sound or did not stop preview: %+v, stops %d", saved, stopped)
+	}
+
+	if boardStopped || !p.SoundState(duplicate.ID).HasPlayback {
+		t.Fatal("closing the editor stopped a board sound")
 	}
 
 	p.OpenEditor(sound)
